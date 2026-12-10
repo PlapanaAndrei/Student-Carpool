@@ -235,5 +235,13 @@
 	"auth_magic_sent_neutral": "If an account exists for this address, we sent a sign-in link (valid for 15 minutes).",
 	"auth_forgot_sent_neutral": "If an account exists for this address, you will shortly receive a password reset link (valid for 30 minutes).",
 	"verify_already_verified": "Your email address is already verified.",
-	"verify_resent_ok": "We sent a new verification link to {email}."
+	"verify_resent_ok": "We sent a new verification link to {email}.",
+
+	"theme_toggle_label": "Toggle dark theme",
+	"settings_theme_title": "Appearance",
+	"settings_theme_subtitle": "Switch between light and dark theme, or follow your system preference.",
+	"settings_theme_dark_toggle": "Dark mode",
+	"settings_theme_light": "Light",
+	"settings_theme_dark": "Dark",
+	"settings_theme_system": "System"
 }

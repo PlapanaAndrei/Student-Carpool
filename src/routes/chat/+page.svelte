@@ -109,9 +109,9 @@
 </script>
 
 {#if !data.currentUser}
-	<div class="bg-white rounded-xl border border-slate-200 p-10 text-center max-w-lg mx-auto">
-		<h1 class="text-lg font-bold text-slate-900">{m.chat_login_title()}</h1>
-		<p class="text-xs text-slate-500 mt-2">{m.chat_login_subtitle()}</p>
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-10 text-center max-w-lg mx-auto">
+		<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.chat_login_title()}</h1>
+		<p class="text-xs text-slate-500 dark:text-neutral-400 mt-2">{m.chat_login_subtitle()}</p>
 		<div class="mt-5 flex items-center justify-center gap-3">
 			<a
 				href="/login?redirectTo=/chat"
@@ -121,16 +121,16 @@
 			</a>
 			<a
 				href="/register"
-				class="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+				class="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-neutral-200 bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 transition-colors"
 			>
 				{m.auth_create_account()}
 			</a>
 		</div>
 	</div>
 {:else if conversations.length === 0}
-	<div class="bg-white rounded-xl border border-slate-200 p-10 text-center max-w-lg mx-auto">
-		<h1 class="text-lg font-bold text-slate-900">{m.chat_empty_title()}</h1>
-		<p class="text-xs text-slate-500 mt-2">{m.chat_empty_subtitle()}</p>
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-10 text-center max-w-lg mx-auto">
+		<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.chat_empty_title()}</h1>
+		<p class="text-xs text-slate-500 dark:text-neutral-400 mt-2">{m.chat_empty_subtitle()}</p>
 		<a
 			href="/"
 			class="inline-block mt-5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
@@ -139,31 +139,31 @@
 		</a>
 	</div>
 {:else}
-	<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[34rem]">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[34rem]">
 		<!-- Left pane: conversations list -->
 		<aside
-			class="md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col {mobileShowThread ? 'hidden md:flex' : 'flex'}"
+			class="md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 dark:border-neutral-800 flex flex-col {mobileShowThread ? 'hidden md:flex' : 'flex'}"
 		>
-			<div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70">
-				<h1 class="text-sm font-bold text-slate-900">
+			<div class="px-4 py-3.5 border-b border-slate-200 dark:border-neutral-800 bg-slate-50/70 dark:bg-black">
+				<h1 class="text-sm font-bold text-slate-900 dark:text-neutral-100">
 					{m.chat_inbox_title({ count: conversations.length })}
 				</h1>
-				<p class="text-[11px] text-slate-500 mt-0.5">{m.chat_inbox_subtitle()}</p>
+				<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.chat_inbox_subtitle()}</p>
 			</div>
 
-			<div class="divide-y divide-slate-100 overflow-y-auto flex-1">
+			<div class="divide-y divide-slate-100 dark:divide-neutral-800 overflow-y-auto flex-1">
 				{#each conversations as conv (conv.rideId)}
 					{@const isSelected = conv.rideId === selectedRideId}
 					{@const typingName = typingByRide[conv.rideId]}
 					<button
 						type="button"
 						onclick={() => selectConversation(conv.rideId)}
-						class="w-full text-left px-4 py-3.5 transition-colors hover:bg-slate-50 {isSelected
-							? 'bg-blue-50/60 border-l-2 border-l-blue-600'
+						class="w-full text-left px-4 py-3.5 transition-colors hover:bg-slate-50 dark:hover:bg-neutral-900 {isSelected
+							? 'bg-blue-50/60 dark:bg-blue-950/40 border-l-2 border-l-blue-600'
 							: 'border-l-2 border-l-transparent'}"
 					>
 						<div class="flex items-start justify-between gap-2">
-							<p class="text-xs font-bold text-slate-900 truncate">
+							<p class="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate">
 								{conv.origin} → {conv.destination}
 							</p>
 							{#if conv.lastMessage}
@@ -176,12 +176,12 @@
 						<div class="flex items-center gap-1.5 mt-1">
 							<span
 								class="text-[10px] font-semibold px-1.5 py-0.5 rounded border {conv.role === 'driver'
-									? 'bg-blue-50 text-blue-700 border-blue-200'
-									: 'bg-slate-100 text-slate-600 border-slate-200'}"
+									? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+									: 'bg-slate-100 dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 border-slate-200 dark:border-neutral-700'}"
 							>
 								{conv.role === 'driver' ? m.chat_driver_badge() : m.chat_passenger_badge()}
 							</span>
-							<span class="text-[11px] text-slate-500 truncate">
+							<span class="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
 								{conv.participantCount === 1
 									? m.chat_participant_one()
 									: m.chat_participant_many({ count: conv.participantCount })}
@@ -190,12 +190,12 @@
 
 						<div class="flex items-center justify-between gap-2 mt-1.5">
 							{#if typingName}
-								<p class="text-[11px] text-blue-600 italic truncate">
+								<p class="text-[11px] text-blue-600 dark:text-blue-400 italic truncate">
 									{m.chat_typing_one({ names: typingName })}
 								</p>
 							{:else if conv.lastMessage}
-								<p class="text-[11px] text-slate-500 truncate">
-									<span class="font-medium text-slate-700">
+								<p class="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
+									<span class="font-medium text-slate-700 dark:text-neutral-200">
 										{conv.lastMessage.senderId === data.currentUser.id
 											? m.chat_you()
 											: conv.lastMessage.senderName}:
@@ -222,11 +222,11 @@
 			class="md:col-span-8 flex flex-col {mobileShowThread ? 'flex' : 'hidden md:flex'}"
 		>
 			{#if selectedConversation}
-				<div class="md:hidden px-4 py-2 border-b border-slate-200 bg-white">
+				<div class="md:hidden px-4 py-2 border-b border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950">
 					<button
 						type="button"
 						onclick={() => (mobileShowThread = false)}
-						class="text-xs font-semibold text-blue-600"
+						class="text-xs font-semibold text-blue-600 dark:text-blue-400"
 					>
 						{m.chat_back_to_list()}
 					</button>

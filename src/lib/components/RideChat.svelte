@@ -374,19 +374,19 @@
 </script>
 
 <div
-	class="{compact ? 'mt-4 rounded-xl border border-slate-200' : 'h-full flex flex-col'} bg-slate-50/70 overflow-hidden"
+	class="{compact ? 'mt-4 rounded-xl border border-slate-200 dark:border-neutral-800' : 'h-full flex flex-col'} bg-slate-50/70 dark:bg-black overflow-hidden"
 >
 	<!-- Header -->
-	<div class="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+	<div class="px-4 py-3 bg-white dark:bg-neutral-950 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 shrink-0">
 		<div class="min-w-0">
 			<div class="flex items-center gap-2">
-				<h4 class="text-xs font-bold text-slate-900 truncate">{rideTitle}</h4>
+				<h4 class="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate">{rideTitle}</h4>
 				<span
 					class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 {connectionState === 'open'
-						? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+						? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
 						: connectionState === 'closed'
-							? 'bg-rose-50 text-rose-700 border-rose-200'
-							: 'bg-amber-50 text-amber-700 border-amber-200'}"
+							? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+							: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'}"
 				>
 					<span
 						class="w-1.5 h-1.5 rounded-full {connectionState === 'open'
@@ -404,14 +404,14 @@
 								: m.chat_connecting()}
 				</span>
 			</div>
-			<p class="text-[11px] text-slate-500 mt-0.5">{m.chat_visibility_hint()}</p>
+			<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.chat_visibility_hint()}</p>
 		</div>
 
 		<div class="flex items-center gap-2 shrink-0">
 			{#if showFullChatLink}
 				<a
 					href={`/chat?ride=${encodeURIComponent(rideId)}`}
-					class="text-xs font-medium text-blue-600 hover:text-blue-800 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
+					class="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 px-2 py-1 rounded hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
 				>
 					{m.chat_open_full()}
 				</a>
@@ -420,7 +420,7 @@
 				<button
 					type="button"
 					onclick={onClose}
-					class="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100 transition-colors"
+					class="text-xs text-slate-500 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-neutral-100 px-2 py-1 rounded hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors"
 				>
 					{m.chat_close()}
 				</button>
@@ -429,12 +429,12 @@
 	</div>
 
 	{#if errorMsg}
-		<div class="px-4 py-2 bg-rose-50 border-b border-rose-200 flex items-center justify-between text-xs text-rose-700 shrink-0">
+		<div class="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 flex items-center justify-between text-xs text-rose-700 dark:text-rose-300 shrink-0">
 			<span>{errorMsg}</span>
 			<button
 				type="button"
 				onclick={() => (errorMsg = null)}
-				class="text-rose-500 hover:text-rose-800 font-semibold ml-3"
+				class="text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 font-semibold ml-3"
 			>
 				✕
 			</button>
@@ -455,10 +455,10 @@
 				{@const isOwn = msg.senderId === currentUserId}
 				{@const read = isReadByOther(msg)}
 				<div class="flex flex-col {isOwn ? 'items-end' : 'items-start'}">
-					<div class="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500">
-						<span class="font-medium text-slate-700">{isOwn ? m.chat_you() : msg.senderName}</span>
+					<div class="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500 dark:text-neutral-400">
+						<span class="font-medium text-slate-700 dark:text-neutral-300">{isOwn ? m.chat_you() : msg.senderName}</span>
 						{#if msg.senderRole === 'driver'}
-							<span class="px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">
+							<span class="px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold">
 								{m.chat_driver_badge()}
 							</span>
 						{/if}
@@ -468,7 +468,7 @@
 					<div
 						class="max-w-[82%] rounded-xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words {isOwn
 							? 'bg-blue-600 text-white rounded-br-sm'
-							: 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'} {msg._pending
+							: 'bg-white dark:bg-neutral-950 text-slate-800 dark:text-neutral-100 border border-slate-200 dark:border-neutral-800 rounded-bl-sm'} {msg._pending
 							? 'opacity-70'
 							: ''}"
 					>
@@ -486,7 +486,7 @@
 	</div>
 
 	{#if typingList.length > 0}
-		<div class="px-4 py-1.5 text-[11px] text-slate-500 italic bg-slate-50 border-t border-slate-100 shrink-0">
+		<div class="px-4 py-1.5 text-[11px] text-slate-500 dark:text-neutral-400 italic bg-slate-50 dark:bg-neutral-950 border-t border-slate-100 dark:border-neutral-800 shrink-0">
 			{typingList.length === 1
 				? m.chat_typing_one({ names: typingList.join(', ') })
 				: m.chat_typing_many({ names: typingList.join(', ') })}
@@ -494,9 +494,9 @@
 	{/if}
 
 	<!-- Composer -->
-	<form onsubmit={sendMessage} class="p-3 bg-white border-t border-slate-200 shrink-0">
+	<form onsubmit={sendMessage} class="p-3 bg-white dark:bg-neutral-950 border-t border-slate-200 dark:border-neutral-800 shrink-0">
 		{#if !canSend}
-			<p class="text-xs text-slate-500 text-center py-1">{m.chat_closed_notice()}</p>
+			<p class="text-xs text-slate-500 dark:text-neutral-400 text-center py-1">{m.chat_closed_notice()}</p>
 		{:else}
 			<div class="flex items-end gap-2">
 				<textarea
@@ -507,7 +507,7 @@
 					rows="1"
 					maxlength={MAX_CHAT_MESSAGE_LENGTH}
 					placeholder={m.chat_input_placeholder()}
-					class="flex-1 resize-none rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="flex-1 resize-none rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				></textarea>
 
 				<button

@@ -8,13 +8,13 @@
 </script>
 
 <div class="max-w-md mx-auto py-10">
-	<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8 text-center space-y-4">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8 text-center space-y-4">
 		{#if data.status === 'verified' || data.status === 'already_verified'}
-			<div class="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center mx-auto text-lg">
+			<div class="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-center mx-auto text-lg">
 				✓
 			</div>
-			<h1 class="text-lg font-bold text-slate-900">{m.verify_confirmed_title()}</h1>
-			<p class="text-xs text-slate-600 leading-relaxed">{m.verify_confirmed_subtitle()}</p>
+			<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.verify_confirmed_title()}</h1>
+			<p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">{m.verify_confirmed_subtitle()}</p>
 			<a
 				href="/"
 				class="inline-block px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
@@ -22,8 +22,8 @@
 				{m.verify_go_rides()}
 			</a>
 		{:else if data.status === 'invalid'}
-			<h1 class="text-lg font-bold text-slate-900">{m.verify_invalid_title()}</h1>
-			<p class="text-xs text-slate-600 leading-relaxed">{m.verify_invalid_subtitle()}</p>
+			<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.verify_invalid_title()}</h1>
+			<p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">{m.verify_invalid_subtitle()}</p>
 			{#if data.user}
 				<form
 					method="POST"
@@ -53,8 +53,8 @@
 				</a>
 			{/if}
 		{:else}
-			<h1 class="text-lg font-bold text-slate-900">{m.verify_pending_title()}</h1>
-			<p class="text-xs text-slate-600 leading-relaxed">{m.verify_pending_subtitle()}</p>
+			<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.verify_pending_title()}</h1>
+			<p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">{m.verify_pending_subtitle()}</p>
 			{#if data.user}
 				<form
 					method="POST"
@@ -79,9 +79,9 @@
 		{/if}
 
 		{#if form?.error}
-			<p class="text-xs text-rose-600 font-medium">{form.error}</p>
+			<p class="text-xs text-rose-600 dark:text-rose-400 font-medium">{form.error}</p>
 		{:else if form?.message}
-			<p class="text-xs text-emerald-700 font-medium">{form.message}</p>
+			<p class="text-xs text-emerald-700 dark:text-emerald-400 font-medium">{form.message}</p>
 		{/if}
 	</div>
 </div>

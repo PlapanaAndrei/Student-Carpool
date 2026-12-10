@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { theme } from '$lib/client/theme.svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
@@ -12,6 +13,10 @@
 	let busy = $state(false);
 	let menuRef = $state<HTMLDivElement | null>(null);
 	let unreadCount = $state(0);
+
+	$effect(() => {
+		theme.init();
+	});
 
 	$effect(() => {
 		unreadCount = data.initialUnreadCount;
@@ -109,9 +114,9 @@
 	});
 </script>
 
-<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
+<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-black dark:text-neutral-100 font-sans transition-colors">
 	<!-- Navigation bar -->
-	<header class="border-b border-slate-200 bg-white sticky top-0 z-30">
+	<header class="border-b border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-950 sticky top-0 z-30 transition-colors">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
 			<!-- Logo and App Title -->
 			<div class="flex items-center gap-6 sm:gap-8">
@@ -120,26 +125,26 @@
 						SC
 					</div>
 					<div class="hidden sm:flex flex-col">
-						<span class="font-bold text-base tracking-tight text-slate-900">StudentCarpool</span>
-						<span class="text-[11px] font-medium text-slate-500">{m.app_tagline()}</span>
+						<span class="font-bold text-base tracking-tight text-slate-900 dark:text-neutral-50">StudentCarpool</span>
+						<span class="text-[11px] font-medium text-slate-500 dark:text-neutral-400">{m.app_tagline()}</span>
 					</div>
 				</a>
 
 				<!-- Top Navigation Links -->
-				<nav class="flex items-center gap-5 sm:gap-6 text-sm font-medium text-slate-600">
+				<nav class="flex items-center gap-5 sm:gap-6 text-sm font-medium text-slate-600 dark:text-neutral-300">
 					<a
 						href="/"
 						class="py-5 border-b-2 transition-colors {page.url.pathname === '/'
-							? 'text-blue-600 font-semibold border-blue-600'
-							: 'border-transparent hover:text-slate-900'}"
+							? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-600 dark:border-blue-400'
+							: 'border-transparent hover:text-slate-900 dark:hover:text-white'}"
 					>
 						{m.nav_rides()}
 					</a>
 					<a
 						href="/chat"
 						class="py-5 border-b-2 transition-colors inline-flex items-center gap-2 {page.url.pathname.startsWith('/chat')
-							? 'text-blue-600 font-semibold border-blue-600'
-							: 'border-transparent hover:text-slate-900'}"
+							? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-600 dark:border-blue-400'
+							: 'border-transparent hover:text-slate-900 dark:hover:text-white'}"
 					>
 						<span>{m.nav_chat()}</span>
 						{#if unreadCount > 0}
@@ -151,28 +156,57 @@
 				</nav>
 			</div>
 
-			<!-- User profile dropdown -->
-			<div class="relative" bind:this={menuRef}>
+			<!-- Right controls: Theme switch + User profile dropdown -->
+			<div class="flex items-center gap-2 sm:gap-3">
+				<button
+					type="button"
+					role="switch"
+					aria-checked={theme.resolved === 'dark'}
+					aria-label={m.theme_toggle_label()}
+					title={m.theme_toggle_label()}
+					onclick={() => theme.toggle()}
+					class="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 p-1 transition-colors hover:border-slate-300 dark:border-neutral-700 dark:bg-neutral-900"
+				>
+					<span class="sr-only">{m.theme_toggle_label()}</span>
+					<span
+						class="flex h-6 w-6 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm transition-transform dark:bg-black dark:text-amber-300 {theme.resolved === 'dark'
+							? 'translate-x-6'
+							: 'translate-x-0'}"
+					>
+						{#if theme.resolved === 'dark'}
+							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+							</svg>
+						{:else}
+							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<circle cx="12" cy="12" r="4" />
+								<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+							</svg>
+						{/if}
+					</span>
+				</button>
+
+				<div class="relative" bind:this={menuRef}>
 				{#if data.currentUser}
 					<button
 						type="button"
 						onclick={() => (menuOpen = !menuOpen)}
 						aria-haspopup="menu"
 						aria-expanded={menuOpen}
-						class="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-100 transition-colors text-left"
+						class="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors text-left"
 					>
 						<div class="text-right hidden sm:block">
 							<div class="flex items-center justify-end gap-1.5">
-								<span class="text-xs font-semibold text-slate-900">{data.currentUser.name}</span>
+								<span class="text-xs font-semibold text-slate-900 dark:text-neutral-100">{data.currentUser.name}</span>
 								{#if data.currentUser.universityShortName}
-									<span class="text-[10px] font-semibold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200">
+									<span class="text-[10px] font-semibold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800">
 										{data.currentUser.universityShortName}
 									</span>
 								{/if}
 							</div>
-							<p class="text-[11px] text-slate-500">{data.currentUser.email}</p>
+							<p class="text-[11px] text-slate-500 dark:text-neutral-400">{data.currentUser.email}</p>
 						</div>
-						<div class="w-9 h-9 rounded-full bg-slate-100 border border-slate-300 text-slate-700 flex items-center justify-center text-xs font-bold shrink-0">
+						<div class="w-9 h-9 rounded-full bg-slate-100 border border-slate-300 text-slate-700 dark:bg-neutral-900 dark:border-neutral-700 dark:text-neutral-200 flex items-center justify-center text-xs font-bold shrink-0">
 							{initials(data.currentUser.name)}
 						</div>
 					</button>
@@ -180,22 +214,22 @@
 					{#if menuOpen}
 						<div
 							role="menu"
-							class="absolute right-0 mt-2 w-64 rounded-xl bg-white border border-slate-200 shadow-lg py-1.5 z-40"
+							class="absolute right-0 mt-2 w-64 rounded-xl bg-white border border-slate-200 dark:bg-neutral-950 dark:border-neutral-800 shadow-lg py-1.5 z-40"
 						>
-							<div class="px-3.5 py-2.5 border-b border-slate-100">
-								<p class="text-xs font-semibold text-slate-900">{data.currentUser.name}</p>
-								<p class="text-[11px] text-slate-500 truncate">{data.currentUser.email}</p>
+							<div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-neutral-800">
+								<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100">{data.currentUser.name}</p>
+								<p class="text-[11px] text-slate-500 dark:text-neutral-400 truncate">{data.currentUser.email}</p>
 								{#if data.currentUser.universityName}
-									<p class="text-[10px] text-slate-400 mt-0.5 truncate">{data.currentUser.universityName}</p>
+									<p class="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5 truncate">{data.currentUser.universityName}</p>
 								{/if}
 							</div>
 
-							<div class="py-1 border-b border-slate-100">
+							<div class="py-1 border-b border-slate-100 dark:border-neutral-800">
 								<a
 									href="/settings"
 									role="menuitem"
 									onclick={() => (menuOpen = false)}
-									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors"
+									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 								>
 									{m.nav_settings()}
 								</a>
@@ -203,7 +237,7 @@
 									href="/settings/security"
 									role="menuitem"
 									onclick={() => (menuOpen = false)}
-									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors"
+									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 								>
 									{m.nav_security()}
 								</a>
@@ -215,7 +249,7 @@
 									role="menuitem"
 									disabled={busy}
 									onclick={handleLogout}
-									class="w-full text-left px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-50"
+									class="w-full text-left px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50"
 								>
 									{m.nav_logout()}
 								</button>
@@ -226,7 +260,7 @@
 					<div class="flex items-center gap-2">
 						<a
 							href="/login"
-							class="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+							class="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors"
 						>
 							{m.nav_login()}
 						</a>
@@ -238,6 +272,7 @@
 						</a>
 					</div>
 				{/if}
+				</div>
 			</div>
 		</div>
 	</header>
@@ -248,10 +283,10 @@
 	</main>
 
 	<!-- Minimal Footer -->
-	<footer class="border-t border-slate-200 bg-white py-6">
-		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+	<footer class="border-t border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-950 py-6 transition-colors">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-neutral-400">
 			<p>{m.footer_copy()}</p>
-			<p class="text-slate-400">{m.footer_sub()}</p>
+			<p class="text-slate-400 dark:text-neutral-500">{m.footer_sub()}</p>
 		</div>
 	</footer>
 </div>

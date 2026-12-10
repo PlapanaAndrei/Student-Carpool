@@ -235,5 +235,13 @@
 	"auth_magic_sent_neutral": "Dacă există un cont asociat acestei adrese, am trimis un link de conectare rapidă (valabil 15 minute).",
 	"auth_forgot_sent_neutral": "Dacă există un cont asociat acestei adrese, vei primi în câteva momente un link de resetare a parolei (valabil 30 de minute).",
 	"verify_already_verified": "Adresa ta este deja verificată.",
-	"verify_resent_ok": "Am trimis un nou link de verificare către {email}."
+	"verify_resent_ok": "Am trimis un nou link de verificare către {email}.",
+
+	"theme_toggle_label": "Comută tema întunecată",
+	"settings_theme_title": "Aspect",
+	"settings_theme_subtitle": "Alege între tema luminoasă, întunecată sau preferința sistemului.",
+	"settings_theme_dark_toggle": "Mod întunecat",
+	"settings_theme_light": "Luminos",
+	"settings_theme_dark": "Întunecat",
+	"settings_theme_system": "Sistem"
 }

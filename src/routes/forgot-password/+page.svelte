@@ -8,20 +8,20 @@
 </script>
 
 <div class="max-w-md mx-auto py-8">
-	<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8">
 		<div class="mb-6">
-			<h1 class="text-xl font-bold text-slate-900">{m.auth_forgot_title()}</h1>
-			<p class="text-xs text-slate-500 mt-1">{m.auth_forgot_subtitle()}</p>
+			<h1 class="text-xl font-bold text-slate-900 dark:text-neutral-50">{m.auth_forgot_title()}</h1>
+			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-1">{m.auth_forgot_subtitle()}</p>
 		</div>
 
 		{#if form?.error}
-			<div class="mb-5 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+			<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
 				{form.error}
 			</div>
 		{/if}
 
 		{#if form?.submitted}
-			<div class="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 leading-relaxed">
+			<div class="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">
 				{form.message}
 			</div>
 		{:else}
@@ -37,7 +37,7 @@
 				class="space-y-4"
 			>
 				<div>
-					<label for="email" class="block text-xs font-semibold text-slate-700 mb-1.5">
+					<label for="email" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
 						{m.auth_email_label()}
 					</label>
 					<input
@@ -47,7 +47,7 @@
 						required
 						autocomplete="email"
 						placeholder={m.auth_email_placeholder()}
-						class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 				</div>
 
@@ -61,8 +61,8 @@
 			</form>
 		{/if}
 
-		<p class="mt-6 text-center text-xs text-slate-500">
-			<a href="/login" class="font-semibold text-blue-600 hover:text-blue-700">
+		<p class="mt-6 text-center text-xs text-slate-500 dark:text-neutral-400">
+			<a href="/login" class="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">
 				{m.auth_back_to_login()}
 			</a>
 		</p>
