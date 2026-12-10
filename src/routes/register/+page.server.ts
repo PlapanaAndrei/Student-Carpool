@@ -2,6 +2,8 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { validateRegistrationInput } from '$lib/domain/auth';
 import { DomainError } from '$lib/domain/types';
+import { localizeAuthDomainError } from '$lib/i18n/authErrors';
+import * as m from '$lib/paraglide/messages';
 import { resolveUniversityByEmail } from '$lib/domain/university';
 import { createSession, hashPassword, issueAuthToken } from '$lib/server/auth';
 import { db } from '$lib/server/db';
@@ -23,7 +25,7 @@ export const actions: Actions = {
 		const rl = consumeRateLimit(`register:ip:${ip}`, 10, 15 * 60 * 1000);
 		if (!rl.allowed) {
 			return fail(429, {
-				error: `Prea multe încercări de înregistrare. Încearcă din nou în ${rl.retryAfterSeconds}s.`,
+				error: m.auth_err_rate_limit({ seconds: rl.retryAfterSeconds }),
 				code: 'RATE_LIMITED',
 				values: { name: '', email: '', faculty: '' }
 			});
@@ -53,7 +55,7 @@ export const actions: Actions = {
 			});
 		} catch (e) {
 			if (e instanceof DomainError) {
-				return fail(400, { error: e.message, code: e.code, values });
+				return fail(400, { error: localizeAuthDomainError(e.code, e.message), code: e.code, values });
 			}
 			throw e;
 		}
@@ -66,7 +68,7 @@ export const actions: Actions = {
 
 		if (existing) {
 			return fail(409, {
-				error: 'Există deja un cont înregistrat cu această adresă de e-mail.',
+				error: m.auth_err_email_exists(),
 				code: 'EMAIL_EXISTS',
 				values
 			});

@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { listActiveUserSessions } from '$lib/server/auth';
 import { deleteUserPasskey, listUserPasskeys } from '$lib/server/passkeys';
+import * as m from '$lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -23,18 +24,18 @@ export const load: PageServerLoad = async ({ locals }) => {
 export const actions: Actions = {
 	deletePasskey: async ({ locals, request }) => {
 		if (!locals.user) {
-			return fail(401, { error: 'Autentificare necesară.' });
+			return fail(401, { error: m.auth_err_auth_required() });
 		}
 
 		const formData = await request.formData();
 		const passkeyId = formData.get('passkeyId');
 		if (typeof passkeyId !== 'string' || !passkeyId.trim()) {
-			return fail(400, { error: 'Passkey invalid.' });
+			return fail(400, { error: m.security_passkey_invalid() });
 		}
 
 		const ok = await deleteUserPasskey(locals.user.id, passkeyId.trim());
 		if (!ok) {
-			return fail(404, { error: 'Passkey-ul nu a fost găsit.' });
+			return fail(404, { error: m.security_passkey_not_found() });
 		}
 
 		return { deleted: true };

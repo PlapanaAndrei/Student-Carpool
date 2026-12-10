@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { evaluatePasswordStrength } from '$lib/domain/auth';
+	import { localizePasswordStrength } from '$lib/i18n/authErrors';
 	import { resolveUniversityByEmail } from '$lib/domain/university';
 	import * as m from '$lib/paraglide/messages';
 	import type { ActionData } from './$types';
@@ -139,7 +140,7 @@
 							{/each}
 						</div>
 						<p class="text-[11px] text-slate-500">
-							{m.auth_password_strength()} <span class="font-semibold">{strength.label}</span>
+							{m.auth_password_strength()} <span class="font-semibold">{localizePasswordStrength(strength.score)}</span>
 						</p>
 					</div>
 				{/if}

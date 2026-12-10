@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
+import * as m from '$lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -33,7 +34,7 @@ export const actions: Actions = {
 	saveProfile: async ({ locals, request }) => {
 		if (!locals.user) {
 			return fail(401, {
-				error: 'Authentication required.',
+				error: m.auth_err_auth_required(),
 				values: { name: '', faculty: '' }
 			});
 		}
@@ -47,7 +48,7 @@ export const actions: Actions = {
 
 		if (name.length < 2 || name.length > 80) {
 			return fail(400, {
-				error: 'Full name must be between 2 and 80 characters.',
+				error: m.auth_err_invalid_name(),
 				values: { name, faculty }
 			});
 		}

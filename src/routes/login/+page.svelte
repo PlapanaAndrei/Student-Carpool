@@ -31,7 +31,7 @@
 			});
 			const optsData = await optsRes.json().catch(() => ({}));
 			if (!optsRes.ok) {
-				passkeyError = optsData.message || 'Could not initiate Passkey options.';
+				passkeyError = optsData.message || m.auth_err_passkey_opts();
 				return;
 			}
 
@@ -44,7 +44,7 @@
 			});
 			const verifyData = await verifyRes.json().catch(() => ({}));
 			if (!verifyRes.ok) {
-				passkeyError = verifyData.message || 'Passkey sign-in failed.';
+				passkeyError = verifyData.message || m.auth_err_passkey_failed();
 				return;
 			}
 
@@ -53,7 +53,7 @@
 			const msg =
 				(err as Error)?.name === 'NotAllowedError'
 					? m.auth_passkey_cancelled()
-					: (err as Error)?.message || 'Passkey sign-in failed.';
+					: (err as Error)?.message || m.auth_err_passkey_failed();
 			passkeyError = msg;
 		} finally {
 			passkeyBusy = false;

@@ -2,6 +2,8 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { validatePasswordPair } from '$lib/domain/auth';
 import { DomainError } from '$lib/domain/types';
+import { localizeAuthDomainError } from '$lib/i18n/authErrors';
+import * as m from '$lib/paraglide/messages';
 import {
 	consumeAuthToken,
 	hashPassword,
@@ -32,7 +34,7 @@ export const actions: Actions = {
 		const confirmPassword = formData.get('confirmPassword');
 
 		if (typeof token !== 'string' || !token.trim()) {
-			return fail(400, { error: 'Link de resetare lipsă sau invalid.' });
+			return fail(400, { error: m.auth_err_reset_missing_token() });
 		}
 
 		let validatedPassword: string;
@@ -40,7 +42,7 @@ export const actions: Actions = {
 			validatedPassword = validatePasswordPair(password, confirmPassword);
 		} catch (e) {
 			if (e instanceof DomainError) {
-				return fail(400, { error: e.message });
+				return fail(400, { error: localizeAuthDomainError(e.code, e.message) });
 			}
 			throw e;
 		}
@@ -48,7 +50,7 @@ export const actions: Actions = {
 		const consumed = await consumeAuthToken(token, 'reset_password');
 		if (!consumed) {
 			return fail(400, {
-				error: 'Link-ul de resetare a expirat sau a fost deja folosit. Solicită unul nou.'
+				error: m.auth_err_reset_expired_token()
 			});
 		}
 

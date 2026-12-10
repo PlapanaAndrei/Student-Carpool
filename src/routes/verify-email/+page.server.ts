@@ -5,6 +5,7 @@ import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
 import { sendVerificationEmail } from '$lib/server/mailer';
 import { consumeRateLimit } from '$lib/server/rateLimit';
+import * as m from '$lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
@@ -40,16 +41,16 @@ export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
 export const actions: Actions = {
 	resend: async ({ locals, url, getClientAddress }) => {
 		if (!locals.user) {
-			return fail(401, { error: 'Trebuie să fii autentificat.' });
+			return fail(401, { error: m.auth_err_auth_required() });
 		}
 		if (locals.user.emailVerifiedAt) {
-			return { sent: true, message: 'Adresa ta este deja verificată.' };
+			return { sent: true, message: m.verify_already_verified() };
 		}
 
 		const rl = consumeRateLimit(`verify:resend:${locals.user.id}:${getClientAddress()}`, 3, 15 * 60 * 1000);
 		if (!rl.allowed) {
 			return fail(429, {
-				error: `Ai solicitat prea multe retrimiteri. Încearcă din nou în ${rl.retryAfterSeconds}s.`
+				error: m.auth_err_rate_limit({ seconds: rl.retryAfterSeconds })
 			});
 		}
 
@@ -59,7 +60,7 @@ export const actions: Actions = {
 
 		return {
 			sent: true,
-			message: `Am trimis un nou link de verificare către ${locals.user.email}.`
+			message: m.verify_resent_ok({ email: locals.user.email })
 		};
 	}
 };

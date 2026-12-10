@@ -33,7 +33,7 @@
 			const optsRes = await fetch('/api/auth/passkey/register/options', { method: 'POST' });
 			const options = await optsRes.json().catch(() => ({}));
 			if (!optsRes.ok) {
-				feedback = { type: 'error', message: options.message || 'Could not generate Passkey options.' };
+				feedback = { type: 'error', message: options.message || m.security_passkey_opts_err() };
 				return;
 			}
 
@@ -44,23 +44,23 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					response: attestation,
-					name: passkeyLabel.trim() || 'Current device'
+					name: passkeyLabel.trim() || m.security_passkey_default_name()
 				})
 			});
 			const verifyData = await verifyRes.json().catch(() => ({}));
 			if (!verifyRes.ok) {
-				feedback = { type: 'error', message: verifyData.message || 'Passkey registration failed.' };
+				feedback = { type: 'error', message: verifyData.message || m.security_passkey_reg_err() };
 				return;
 			}
 
 			passkeyLabel = '';
-			feedback = { type: 'success', message: 'Passkey registered successfully.' };
+			feedback = { type: 'success', message: m.security_passkey_reg_ok() };
 			await invalidateAll();
 		} catch (err) {
 			const msg =
 				(err as Error)?.name === 'NotAllowedError'
 					? m.auth_passkey_cancelled()
-					: (err as Error)?.message || 'Passkey registration failed.';
+					: (err as Error)?.message || m.security_passkey_reg_err();
 			feedback = { type: 'error', message: msg };
 		} finally {
 			passkeyBusy = false;
@@ -77,11 +77,11 @@
 				body: JSON.stringify({ sessionId })
 			});
 			if (res.ok) {
-				feedback = { type: 'success', message: 'Session revoked.' };
+				feedback = { type: 'success', message: m.security_session_revoked() };
 				await invalidateAll();
 			} else {
 				const body = await res.json().catch(() => ({}));
-				feedback = { type: 'error', message: body.message || 'Could not revoke session.' };
+				feedback = { type: 'error', message: body.message || m.security_session_revoke_err() };
 			}
 		} finally {
 			sessionBusy = false;
@@ -98,7 +98,7 @@
 				body: JSON.stringify({ scope: 'others' })
 			});
 			if (res.ok) {
-				feedback = { type: 'success', message: 'All other devices signed out.' };
+				feedback = { type: 'success', message: m.security_other_sessions_revoked() };
 				await invalidateAll();
 			}
 		} finally {

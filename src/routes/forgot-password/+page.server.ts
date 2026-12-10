@@ -5,6 +5,7 @@ import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
 import { sendPasswordResetEmail } from '$lib/server/mailer';
 import { consumeRateLimit } from '$lib/server/rateLimit';
+import * as m from '$lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -20,7 +21,7 @@ export const actions: Actions = {
 		const ipLimit = consumeRateLimit(`forgot:ip:${ip}`, 10, 15 * 60 * 1000);
 		if (!ipLimit.allowed) {
 			return fail(429, {
-				error: `Prea multe solicitări. Încearcă din nou în ${ipLimit.retryAfterSeconds}s.`
+				error: m.auth_err_rate_limit({ seconds: ipLimit.retryAfterSeconds })
 			});
 		}
 
@@ -29,7 +30,7 @@ export const actions: Actions = {
 		const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
 
 		if (!email || !email.includes('@')) {
-			return fail(400, { error: 'Introdu o adresă de e-mail validă.' });
+			return fail(400, { error: m.auth_err_invalid_email() });
 		}
 
 		const emailLimit = consumeRateLimit(`forgot:email:${email}`, 3, 15 * 60 * 1000);
@@ -50,8 +51,7 @@ export const actions: Actions = {
 		// Always return identical neutral response to prevent account enumeration
 		return {
 			submitted: true,
-			message:
-				'Dacă există un cont asociat acestei adrese, vei primi în câteva momente un link de resetare a parolei (valabil 30 de minute).'
+			message: m.auth_forgot_sent_neutral()
 		};
 	}
 };

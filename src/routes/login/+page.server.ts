@@ -2,6 +2,8 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { sanitizeRedirectPath, validateLoginInput } from '$lib/domain/auth';
 import { DomainError } from '$lib/domain/types';
+import { localizeAuthDomainError } from '$lib/i18n/authErrors';
+import * as m from '$lib/paraglide/messages';
 import { createSession, issueAuthToken, verifyPassword } from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
@@ -25,9 +27,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const errorParam = url.searchParams.get('error');
 	const bannerError =
 		errorParam === 'expired_magic_link'
-			? 'Link-ul de conectare rapidă a expirat sau a fost deja folosit.'
+			? m.auth_err_magic_expired()
 			: errorParam === 'invalid_magic_link'
-				? 'Link-ul de conectare rapidă este invalid.'
+				? m.auth_err_magic_invalid()
 				: null;
 
 	return {
@@ -43,7 +45,7 @@ export const actions: Actions = {
 		const ipCheck = checkRateLimit(`login:ip:${ip}`, 15, LOGIN_WINDOW_MS);
 		if (!ipCheck.allowed) {
 			return fail(429, {
-				error: `Prea multe încercări de autentificare. Încearcă din nou în ${ipCheck.retryAfterSeconds}s.`,
+				error: m.auth_err_rate_limit({ seconds: ipCheck.retryAfterSeconds }),
 				values: { email: '' }
 			});
 		}
@@ -61,7 +63,7 @@ export const actions: Actions = {
 			validated = validateLoginInput({ email, password });
 		} catch (e) {
 			if (e instanceof DomainError) {
-				return fail(400, { error: e.message, values });
+				return fail(400, { error: localizeAuthDomainError(e.code, e.message), values });
 			}
 			throw e;
 		}
@@ -70,7 +72,7 @@ export const actions: Actions = {
 		const accountCheck = checkRateLimit(accountKey, 5, LOGIN_WINDOW_MS);
 		if (!accountCheck.allowed) {
 			return fail(429, {
-				error: `Cont temporar blocat după prea multe încercări eșuate. Încearcă din nou în ${accountCheck.retryAfterSeconds}s.`,
+				error: m.auth_err_account_locked({ seconds: accountCheck.retryAfterSeconds }),
 				values
 			});
 		}
@@ -88,7 +90,7 @@ export const actions: Actions = {
 			recordRateLimitHit(`login:ip:${ip}`, LOGIN_WINDOW_MS);
 			recordRateLimitHit(accountKey, LOGIN_WINDOW_MS);
 			return fail(401, {
-				error: 'Adresă de e-mail sau parolă incorectă.',
+				error: m.auth_err_invalid_credentials(),
 				values
 			});
 		}
@@ -111,7 +113,7 @@ export const actions: Actions = {
 		const ipLimit = consumeRateLimit(`magic:ip:${ip}`, 10, LOGIN_WINDOW_MS);
 		if (!ipLimit.allowed) {
 			return fail(429, {
-				error: `Prea multe solicitări de link magic. Încearcă din nou în ${ipLimit.retryAfterSeconds}s.`,
+				error: m.auth_err_rate_limit({ seconds: ipLimit.retryAfterSeconds }),
 				values: { email: '' }
 			});
 		}
@@ -121,7 +123,7 @@ export const actions: Actions = {
 		const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
 
 		if (!email || !email.includes('@')) {
-			return fail(400, { error: 'Introdu o adresă de e-mail validă.', values: { email } });
+			return fail(400, { error: m.auth_err_invalid_email(), values: { email } });
 		}
 
 		const emailLimit = consumeRateLimit(`magic:email:${email}`, 3, LOGIN_WINDOW_MS);
@@ -141,8 +143,7 @@ export const actions: Actions = {
 
 		return {
 			magicSent: true,
-			message:
-				'Dacă există un cont asociat acestei adrese, am trimis un link de conectare rapidă (valabil 15 minute).'
+			message: m.auth_magic_sent_neutral()
 		};
 	}
 };
