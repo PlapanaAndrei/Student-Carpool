@@ -21,7 +21,8 @@
 		"@simplewebauthn/browser": "^13.1.0",
 		"@simplewebauthn/server": "^13.1.1",
 		"nodemailer": "^6.10.0",
-		"postgres": "^3.4.8"
+		"postgres": "^3.4.8",
+		"web-push": "^4.0.0"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-auto": "^7.0.0",
@@ -30,6 +31,7 @@
 		"@tailwindcss/vite": "^4.1.18",
 		"@types/node": "^24.10.13",
 		"@types/nodemailer": "^6.4.17",
+		"@types/web-push": "^3.6.4",
 		"clsx": "^2.1.1",
 		"drizzle-kit": "^0.31.8",
 		"drizzle-orm": "^0.45.1",

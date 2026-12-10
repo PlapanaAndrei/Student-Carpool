@@ -2,6 +2,9 @@ import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { paraglideMiddleware } from '$lib/paraglide/server';
 import { getSessionContext, SESSION_COOKIE_NAME } from '$lib/server/auth';
+import { startReminderScheduler } from '$lib/server/notifications/reminders';
+
+startReminderScheduler();
 
 const handleParaglide: Handle = ({ event, resolve }) => {
 	return paraglideMiddleware(event.request, ({ locale }) => {
