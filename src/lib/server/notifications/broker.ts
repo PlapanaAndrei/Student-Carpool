@@ -97,10 +97,15 @@ export class NotificationBroker {
 		});
 	}
 
-	publishCreated(userId: string, notification: NotificationItem, unreadCount: number): void {
+	publishCreated(
+		userId: string,
+		notification: NotificationItem,
+		unreadCount: number,
+		silent = false
+	): void {
 		this.broadcast(
 			userId,
-			formatNotificationSse('notification', { notification, unreadCount }, notification.id)
+			formatNotificationSse('notification', { notification, unreadCount, silent }, notification.id)
 		);
 	}
 

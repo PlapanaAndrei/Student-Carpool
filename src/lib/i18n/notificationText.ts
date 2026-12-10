@@ -40,7 +40,22 @@ export function formatNotificationContent(item: NotificationItem): { title: stri
 				};
 			}
 			break;
+		case 'ride_reminder':
+			if (origin && destination && typeof meta?.minutesBefore === 'number') {
+				const minutes = String(meta.minutesBefore);
+				return {
+					title: m.notif_type_ride_reminder_title({ minutes }),
+					body: m.notif_type_ride_reminder_body({ origin, destination, minutes })
+				};
+			}
+			break;
 		case 'chat_message':
+			if ((meta?.messageCount ?? 1) > 1) {
+				return {
+					title: m.notif_type_chat_batched_title({ count: String(meta?.messageCount) }),
+					body: m.notif_type_chat_message_body({ preview: meta?.preview || item.body })
+				};
+			}
 			if (actor) {
 				return {
 					title: m.notif_type_chat_message_title({ actor }),

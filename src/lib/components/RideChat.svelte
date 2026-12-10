@@ -381,28 +381,20 @@
 		<div class="min-w-0">
 			<div class="flex items-center gap-2">
 				<h4 class="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate">{rideTitle}</h4>
-				<span
-					class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 {connectionState === 'open'
-						? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-						: connectionState === 'closed'
+				{#if connectionState === 'reconnecting' || connectionState === 'closed'}
+					<span
+						class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 {connectionState === 'closed'
 							? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
 							: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'}"
-				>
-					<span
-						class="w-1.5 h-1.5 rounded-full {connectionState === 'open'
-							? 'bg-emerald-500'
-							: connectionState === 'closed'
+					>
+						<span
+							class="w-1.5 h-1.5 rounded-full {connectionState === 'closed'
 								? 'bg-rose-500'
 								: 'bg-amber-500'}"
-					></span>
-					{connectionState === 'open'
-						? m.chat_live()
-						: connectionState === 'closed'
-							? m.chat_disconnected()
-							: connectionState === 'reconnecting'
-								? m.chat_reconnecting()
-								: m.chat_connecting()}
-				</span>
+						></span>
+						{connectionState === 'closed' ? m.chat_disconnected() : m.chat_reconnecting()}
+					</span>
+				{/if}
 			</div>
 			<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.chat_visibility_hint()}</p>
 		</div>

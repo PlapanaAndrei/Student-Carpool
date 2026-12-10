@@ -13,10 +13,17 @@
 	let notifPrefs = $state<NotificationPreferences>({
 		bookingRequests: true,
 		bookingUpdates: true,
-		chatMessages: true
+		chatMessages: true,
+		rideReminders: true,
+		emailAlerts: true,
+		pushEnabled: false,
+		quietHoursEnabled: false,
+		quietHoursStart: '23:00',
+		quietHoursEnd: '07:00'
 	});
 	let notifSaved = $state(false);
 	let notifSaving = $state(false);
+	let pushError = $state<string | null>(null);
 
 	$effect(() => {
 		notifPrefs = { ...data.notificationPreferences };
@@ -31,18 +38,18 @@
 		theme.setMode(mode);
 	}
 
-	async function toggleNotifPref(key: keyof NotificationPreferences) {
+	async function patchNotifPrefs(patch: Partial<NotificationPreferences>) {
 		if (notifSaving) return;
 		const previous = { ...notifPrefs };
-		const nextValue = !notifPrefs[key];
-		notifPrefs = { ...notifPrefs, [key]: nextValue };
+		notifPrefs = { ...notifPrefs, ...patch };
 		notifSaving = true;
 		notifSaved = false;
+		pushError = null;
 		try {
 			const res = await fetch('/api/notifications/preferences', {
 				method: 'PATCH',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ [key]: nextValue })
+				body: JSON.stringify(patch)
 			});
 			if (res.ok) {
 				const payload = await res.json();
@@ -55,6 +62,106 @@
 			}
 		} catch {
 			notifPrefs = previous;
+		} finally {
+			notifSaving = false;
+		}
+	}
+
+	function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+		const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+		const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+		const rawData = atob(base64);
+		const buffer = new ArrayBuffer(rawData.length);
+		const outputArray = new Uint8Array(buffer);
+		for (let i = 0; i < rawData.length; ++i) {
+			outputArray[i] = rawData.charCodeAt(i);
+		}
+		return outputArray;
+	}
+
+	async function togglePushNotifications() {
+		if (notifSaving) return;
+		pushError = null;
+
+		if (typeof window === 'undefined' || !('Notification' in window)) {
+			pushError = m.settings_notif_push_unsupported();
+			return;
+		}
+
+		if (notifPrefs.pushEnabled) {
+			notifSaving = true;
+			try {
+				let endpoint: string | undefined;
+				if ('serviceWorker' in navigator) {
+					const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+					const sub = await reg?.pushManager.getSubscription();
+					if (sub) {
+						endpoint = sub.endpoint;
+						await sub.unsubscribe().catch(() => {});
+					}
+				}
+				const res = await fetch('/api/notifications/push', {
+					method: 'DELETE',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ endpoint })
+				});
+				if (res.ok) {
+					const payload = await res.json();
+					if (payload.preferences) notifPrefs = payload.preferences;
+					else notifPrefs = { ...notifPrefs, pushEnabled: false };
+					notifSaved = true;
+				}
+			} finally {
+				notifSaving = false;
+			}
+			return;
+		}
+
+		const permission =
+			Notification.permission === 'default'
+				? await Notification.requestPermission()
+				: Notification.permission;
+
+		if (permission !== 'granted') {
+			pushError = m.settings_notif_push_denied();
+			return;
+		}
+
+		notifSaving = true;
+		try {
+			const vapidRes = await fetch('/api/notifications/push');
+			const vapidData = vapidRes.ok
+				? ((await vapidRes.json()) as { configured: boolean; publicKey: string | null })
+				: { configured: false, publicKey: null };
+
+			if (vapidData.configured && vapidData.publicKey && 'serviceWorker' in navigator && 'PushManager' in window) {
+				const reg = await navigator.serviceWorker.register('/sw.js');
+				await navigator.serviceWorker.ready;
+				const sub =
+					(await reg.pushManager.getSubscription()) ??
+					(await reg.pushManager.subscribe({
+						userVisibleOnly: true,
+						applicationServerKey: urlBase64ToUint8Array(vapidData.publicKey)
+					}));
+				const jsonSub = sub.toJSON();
+				const res = await fetch('/api/notifications/push', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(jsonSub)
+				});
+				if (res.ok) {
+					const payload = await res.json();
+					if (payload.preferences) notifPrefs = payload.preferences;
+					notifSaved = true;
+					return;
+				}
+			}
+
+			// Fallback: Browser Notification API enabled without VAPID server keys
+			notifSaving = false;
+			await patchNotifPrefs({ pushEnabled: true });
+		} catch {
+			pushError = m.settings_notif_push_unsupported();
 		} finally {
 			notifSaving = false;
 		}
@@ -271,6 +378,12 @@
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_subtitle()}</p>
 		</div>
 
+		{#if pushError}
+			<div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+				{pushError}
+			</div>
+		{/if}
+
 		{#if notifSaved}
 			<div class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
 				{m.settings_notif_saved()}
@@ -293,9 +406,19 @@
 					key: 'chatMessages' as const,
 					label: m.settings_notif_chat_messages(),
 					desc: m.settings_notif_chat_messages_desc()
+				},
+				{
+					key: 'rideReminders' as const,
+					label: m.settings_notif_ride_reminders(),
+					desc: m.settings_notif_ride_reminders_desc()
+				},
+				{
+					key: 'emailAlerts' as const,
+					label: m.settings_notif_email_alerts(),
+					desc: m.settings_notif_email_alerts_desc()
 				}
 			] as pref (pref.key)}
-				<div class="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+				<div class="py-3 first:pt-0 flex items-center justify-between gap-4">
 					<div>
 						<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{pref.label}</p>
 						<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{pref.desc}</p>
@@ -306,7 +429,7 @@
 						aria-checked={notifPrefs[pref.key]}
 						aria-label={pref.label}
 						disabled={notifSaving}
-						onclick={() => toggleNotifPref(pref.key)}
+						onclick={() => patchNotifPrefs({ [pref.key]: !notifPrefs[pref.key] })}
 						class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs[pref.key]
 							? 'bg-blue-600'
 							: 'bg-slate-200 dark:bg-neutral-800'}"
@@ -319,6 +442,81 @@
 					</button>
 				</div>
 			{/each}
+
+			<!-- Browser & Web Push switch -->
+			<div class="py-3 flex items-center justify-between gap-4">
+				<div>
+					<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{m.settings_notif_push()}</p>
+					<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_push_desc()}</p>
+				</div>
+				<button
+					type="button"
+					role="switch"
+					aria-checked={notifPrefs.pushEnabled}
+					aria-label={m.settings_notif_push()}
+					disabled={notifSaving}
+					onclick={togglePushNotifications}
+					class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs.pushEnabled
+						? 'bg-blue-600'
+						: 'bg-slate-200 dark:bg-neutral-800'}"
+				>
+					<span
+						class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {notifPrefs.pushEnabled
+							? 'translate-x-6'
+							: 'translate-x-1'}"
+					></span>
+				</button>
+			</div>
+
+			<!-- Quiet Hours -->
+			<div class="pt-3 space-y-3">
+				<div class="flex items-center justify-between gap-4">
+					<div>
+						<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{m.settings_notif_quiet_hours()}</p>
+						<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_quiet_hours_desc()}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={notifPrefs.quietHoursEnabled}
+						aria-label={m.settings_notif_quiet_hours()}
+						disabled={notifSaving}
+						onclick={() => patchNotifPrefs({ quietHoursEnabled: !notifPrefs.quietHoursEnabled })}
+						class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs.quietHoursEnabled
+							? 'bg-blue-600'
+							: 'bg-slate-200 dark:bg-neutral-800'}"
+					>
+						<span
+							class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {notifPrefs.quietHoursEnabled
+								? 'translate-x-6'
+								: 'translate-x-1'}"
+						></span>
+					</button>
+				</div>
+
+				{#if notifPrefs.quietHoursEnabled}
+					<div class="flex flex-wrap items-center gap-3 pt-1">
+						<label class="flex items-center gap-2 text-xs text-slate-600 dark:text-neutral-400">
+							<span>{m.settings_notif_quiet_start()}</span>
+							<input
+								type="time"
+								value={notifPrefs.quietHoursStart}
+								onchange={(e) => patchNotifPrefs({ quietHoursStart: e.currentTarget.value })}
+								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							/>
+						</label>
+						<label class="flex items-center gap-2 text-xs text-slate-600 dark:text-neutral-400">
+							<span>{m.settings_notif_quiet_end()}</span>
+							<input
+								type="time"
+								value={notifPrefs.quietHoursEnd}
+								onchange={(e) => patchNotifPrefs({ quietHoursEnd: e.currentTarget.value })}
+								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							/>
+						</label>
+					</div>
+				{/if}
+			</div>
 		</div>
 	</section>
 </div>

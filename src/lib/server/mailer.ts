@@ -65,3 +65,26 @@ export async function sendMagicLinkEmail(to: string, name: string, magicUrl: str
 		html: `<p>Salut <strong>${name}</strong>,</p><p>Folosește link-ul de mai jos pentru a te conecta fără parolă (valabil 15 minute):</p><p><a href="${magicUrl}">${magicUrl}</a></p>`
 	});
 }
+
+
+export async function sendNotificationAlertEmail(params: {
+	to: string;
+	name: string;
+	title: string;
+	body: string;
+	actionUrl?: string;
+}) {
+	const baseUrl = env.APP_ORIGIN || 'http://localhost:5173';
+	const fullUrl = params.actionUrl
+		? params.actionUrl.startsWith('http')
+			? params.actionUrl
+			: `${baseUrl.replace(/\/$/, '')}${params.actionUrl}`
+		: baseUrl;
+
+	return sendMail({
+		to: params.to,
+		subject: `${params.title} — StudentCarpool`,
+		text: `Salut ${params.name},\n\n${params.body}\n\nDeschide aplicația: ${fullUrl}`,
+		html: `<p>Salut <strong>${params.name}</strong>,</p><p>${params.body}</p><p><a href="${fullUrl}">Deschide StudentCarpool</a></p>`
+	});
+}

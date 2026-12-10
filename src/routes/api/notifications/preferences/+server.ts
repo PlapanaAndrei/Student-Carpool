@@ -1,4 +1,5 @@
 import { json, error } from '@sveltejs/kit';
+import { isValidClockTime, type NotificationPreferences } from '$lib/domain/notifications';
 import {
 	getNotificationPreferences,
 	updateNotificationPreferences
@@ -24,20 +25,37 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 		throw error(400, 'Invalid JSON payload');
 	}
 
-	const patch: {
-		bookingRequests?: boolean;
-		bookingUpdates?: boolean;
-		chatMessages?: boolean;
-	} = {};
+	const raw = body as Record<string, unknown>;
+	const patch: Partial<NotificationPreferences> = {};
 
-	if (typeof (body as Record<string, unknown>).bookingRequests === 'boolean') {
-		patch.bookingRequests = (body as { bookingRequests: boolean }).bookingRequests;
+	const boolFields = [
+		'bookingRequests',
+		'bookingUpdates',
+		'chatMessages',
+		'rideReminders',
+		'emailAlerts',
+		'pushEnabled',
+		'quietHoursEnabled'
+	] as const;
+
+	for (const field of boolFields) {
+		if (typeof raw[field] === 'boolean') {
+			patch[field] = raw[field];
+		}
 	}
-	if (typeof (body as Record<string, unknown>).bookingUpdates === 'boolean') {
-		patch.bookingUpdates = (body as { bookingUpdates: boolean }).bookingUpdates;
+
+	if (typeof raw.quietHoursStart === 'string') {
+		if (!isValidClockTime(raw.quietHoursStart)) {
+			throw error(400, 'Invalid quietHoursStart (expected HH:MM)');
+		}
+		patch.quietHoursStart = raw.quietHoursStart;
 	}
-	if (typeof (body as Record<string, unknown>).chatMessages === 'boolean') {
-		patch.chatMessages = (body as { chatMessages: boolean }).chatMessages;
+
+	if (typeof raw.quietHoursEnd === 'string') {
+		if (!isValidClockTime(raw.quietHoursEnd)) {
+			throw error(400, 'Invalid quietHoursEnd (expected HH:MM)');
+		}
+		patch.quietHoursEnd = raw.quietHoursEnd;
 	}
 
 	const preferences = await updateNotificationPreferences(locals.user.id, patch);

@@ -5,6 +5,7 @@ export async function notifyBookingRequested(params: {
 	driverId: string;
 	passengerName: string;
 	rideId: string;
+	bookingId: string;
 	origin: string;
 	destination: string;
 }): Promise<void> {
@@ -20,7 +21,8 @@ export async function notifyBookingRequested(params: {
 			metadata: {
 				actorName: params.passengerName,
 				origin: params.origin,
-				destination: params.destination
+				destination: params.destination,
+				bookingId: params.bookingId
 			}
 		});
 	} catch (err) {
@@ -111,9 +113,39 @@ export async function notifyChatMessage(params: {
 					actorName: params.senderName,
 					origin: params.origin,
 					destination: params.destination,
-					preview
+					preview,
+					messageCount: 1
 				}
 			})
 		)
 	);
+}
+
+export async function notifyRideReminder(params: {
+	userId: string;
+	rideId: string;
+	origin: string;
+	destination: string;
+	minutesBefore: number;
+}): Promise<boolean> {
+	try {
+		const created = await createNotification({
+			userId: params.userId,
+			type: 'ride_reminder',
+			title: `Ride departs in ${params.minutesBefore} min`,
+			body: `Your ride ${params.origin} -> ${params.destination} departs in about ${params.minutesBefore} minutes.`,
+			link: `/chat?ride=${encodeURIComponent(params.rideId)}`,
+			rideId: params.rideId,
+			dedupeKey: `ride_reminder:${params.rideId}:${params.minutesBefore}m`,
+			metadata: {
+				origin: params.origin,
+				destination: params.destination,
+				minutesBefore: params.minutesBefore
+			}
+		});
+		return created !== null;
+	} catch (err) {
+		console.error('[notifications] notifyRideReminder failed:', err);
+		return false;
+	}
 }

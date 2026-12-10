@@ -1,6 +1,7 @@
 import { and, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import {
+	appUser,
 	notification,
 	notificationPreference,
 	type NotificationRecord
@@ -8,8 +9,11 @@ import {
 import {
 	DEFAULT_NOTIFICATION_PREFERENCES,
 	getCategoryForType,
+	isValidClockTime,
 	parseNotificationMetadata,
 	shouldDeliverNotification,
+	shouldPushRealTimeAlert,
+	shouldSendEmailAlert,
 	type NotificationCategory,
 	type NotificationFilter,
 	type NotificationItem,
@@ -17,7 +21,9 @@ import {
 	type NotificationPreferences,
 	type NotificationType
 } from '$lib/domain/notifications';
+import { sendNotificationAlertEmail } from '$lib/server/mailer';
 import { notificationBroker } from './broker';
+import { sendWebPushToUser } from './push';
 
 function toNotificationItem(row: NotificationRecord): NotificationItem {
 	return {
@@ -48,7 +54,13 @@ export async function getNotificationPreferences(userId: string): Promise<Notifi
 	return {
 		bookingRequests: row.bookingRequests,
 		bookingUpdates: row.bookingUpdates,
-		chatMessages: row.chatMessages
+		chatMessages: row.chatMessages,
+		rideReminders: row.rideReminders,
+		emailAlerts: row.emailAlerts,
+		pushEnabled: row.pushEnabled,
+		quietHoursEnabled: row.quietHoursEnabled,
+		quietHoursStart: row.quietHoursStart,
+		quietHoursEnd: row.quietHoursEnd
 	};
 }
 
@@ -60,7 +72,19 @@ export async function updateNotificationPreferences(
 	const next: NotificationPreferences = {
 		bookingRequests: patch.bookingRequests ?? current.bookingRequests,
 		bookingUpdates: patch.bookingUpdates ?? current.bookingUpdates,
-		chatMessages: patch.chatMessages ?? current.chatMessages
+		chatMessages: patch.chatMessages ?? current.chatMessages,
+		rideReminders: patch.rideReminders ?? current.rideReminders,
+		emailAlerts: patch.emailAlerts ?? current.emailAlerts,
+		pushEnabled: patch.pushEnabled ?? current.pushEnabled,
+		quietHoursEnabled: patch.quietHoursEnabled ?? current.quietHoursEnabled,
+		quietHoursStart:
+			patch.quietHoursStart && isValidClockTime(patch.quietHoursStart)
+				? patch.quietHoursStart
+				: current.quietHoursStart,
+		quietHoursEnd:
+			patch.quietHoursEnd && isValidClockTime(patch.quietHoursEnd)
+				? patch.quietHoursEnd
+				: current.quietHoursEnd
 	};
 
 	await db
@@ -70,6 +94,12 @@ export async function updateNotificationPreferences(
 			bookingRequests: next.bookingRequests,
 			bookingUpdates: next.bookingUpdates,
 			chatMessages: next.chatMessages,
+			rideReminders: next.rideReminders,
+			emailAlerts: next.emailAlerts,
+			pushEnabled: next.pushEnabled,
+			quietHoursEnabled: next.quietHoursEnabled,
+			quietHoursStart: next.quietHoursStart,
+			quietHoursEnd: next.quietHoursEnd,
 			updatedAt: new Date()
 		})
 		.onConflictDoUpdate({
@@ -78,6 +108,12 @@ export async function updateNotificationPreferences(
 				bookingRequests: next.bookingRequests,
 				bookingUpdates: next.bookingUpdates,
 				chatMessages: next.chatMessages,
+				rideReminders: next.rideReminders,
+				emailAlerts: next.emailAlerts,
+				pushEnabled: next.pushEnabled,
+				quietHoursEnabled: next.quietHoursEnabled,
+				quietHoursStart: next.quietHoursStart,
+				quietHoursEnd: next.quietHoursEnd,
 				updatedAt: new Date()
 			}
 		});
@@ -126,6 +162,7 @@ export interface CreateNotificationInput {
 	rideId?: string | null;
 	actorName?: string | null;
 	metadata?: NotificationMetadata | null;
+	dedupeKey?: string | null;
 }
 
 export async function createNotification(
@@ -136,27 +173,164 @@ export async function createNotification(
 		return null;
 	}
 
-	const [created] = await db
-		.insert(notification)
-		.values({
-			userId: input.userId,
-			type: input.type,
-			category: getCategoryForType(input.type),
-			title: input.title,
-			body: input.body,
-			link: input.link ?? null,
-			rideId: input.rideId ?? null,
-			actorName: input.actorName ?? null,
-			metadata: input.metadata ? JSON.stringify(input.metadata) : null
-		})
-		.returning();
+	// Idempotent deduplication (used for departure reminders)
+	if (input.dedupeKey) {
+		const [existing] = await db
+			.select({ id: notification.id })
+			.from(notification)
+			.where(
+				and(eq(notification.userId, input.userId), eq(notification.dedupeKey, input.dedupeKey))
+			)
+			.limit(1);
+		if (existing) return null;
+	}
 
-	if (!created) return null;
+	let record: NotificationRecord | undefined;
 
-	const item = toNotificationItem(created);
+	// Smart batching for unread chat messages on the same ride
+	if (input.type === 'chat_message' && input.rideId) {
+		const [existingUnreadChat] = await db
+			.select()
+			.from(notification)
+			.where(
+				and(
+					eq(notification.userId, input.userId),
+					eq(notification.rideId, input.rideId),
+					eq(notification.type, 'chat_message'),
+					isNull(notification.readAt)
+				)
+			)
+			.orderBy(desc(notification.createdAt))
+			.limit(1);
+
+		if (existingUnreadChat) {
+			const prevMeta = parseNotificationMetadata(existingUnreadChat.metadata) ?? {};
+			const nextCount = (prevMeta.messageCount ?? 1) + 1;
+			const mergedMeta: NotificationMetadata = {
+				...prevMeta,
+				...(input.metadata ?? {}),
+				messageCount: nextCount
+			};
+
+			const [updated] = await db
+				.update(notification)
+				.set({
+					title: `${nextCount} new messages in ride chat`,
+					body: input.body,
+					actorName: input.actorName ?? existingUnreadChat.actorName,
+					metadata: JSON.stringify(mergedMeta),
+					createdAt: new Date()
+				})
+				.where(eq(notification.id, existingUnreadChat.id))
+				.returning();
+
+			record = updated;
+		}
+	}
+
+	if (!record) {
+		const [created] = await db
+			.insert(notification)
+			.values({
+				userId: input.userId,
+				type: input.type,
+				category: getCategoryForType(input.type),
+				title: input.title,
+				body: input.body,
+				link: input.link ?? null,
+				rideId: input.rideId ?? null,
+				actorName: input.actorName ?? null,
+				metadata: input.metadata ? JSON.stringify(input.metadata) : null,
+				dedupeKey: input.dedupeKey ?? null
+			})
+			.returning();
+		record = created;
+	}
+
+	if (!record) return null;
+
+	const item = toNotificationItem(record);
 	const unreadCount = await getUnreadNotificationCount(input.userId);
-	notificationBroker.publishCreated(input.userId, item, unreadCount);
+	const activeAlert = shouldPushRealTimeAlert(input.type, prefs);
+
+	// Always push SSE to keep badge/list synced; silent=true during quiet hours
+	notificationBroker.publishCreated(input.userId, item, unreadCount, !activeAlert);
+
+	// Web Push channel (non-blocking)
+	if (prefs.pushEnabled && activeAlert) {
+		void sendWebPushToUser(input.userId, {
+			id: item.id,
+			title: item.title,
+			body: item.body,
+			url: item.link || '/notifications',
+			tag: item.rideId ? `${item.type}-${item.rideId}` : item.id,
+			bookingId: item.metadata?.bookingId
+		}).catch(() => {});
+	}
+
+	// Email channel for critical booking/reminder alerts (non-blocking)
+	if (shouldSendEmailAlert(input.type, prefs)) {
+		void (async () => {
+			try {
+				const [recipient] = await db
+					.select({ email: appUser.email, name: appUser.name })
+					.from(appUser)
+					.where(eq(appUser.id, input.userId))
+					.limit(1);
+				if (recipient) {
+					await sendNotificationAlertEmail({
+						to: recipient.email,
+						name: recipient.name,
+						title: item.title,
+						body: item.body,
+						actionUrl: item.link || '/notifications'
+					});
+				}
+			} catch (err) {
+				console.error('[notifications] email dispatch failed:', err);
+			}
+		})();
+	}
+
 	return item;
+}
+
+export async function markBookingNotificationActioned(
+	userId: string,
+	bookingId: string,
+	actionStatus: 'accepted' | 'rejected'
+): Promise<void> {
+	const candidates = await db
+		.select()
+		.from(notification)
+		.where(
+			and(eq(notification.userId, userId), eq(notification.type, 'booking_requested'))
+		)
+		.orderBy(desc(notification.createdAt))
+		.limit(20);
+
+	const match = candidates.find((row) => {
+		const meta = parseNotificationMetadata(row.metadata);
+		return meta?.bookingId === bookingId;
+	});
+
+	if (!match) return;
+
+	const nextMeta: NotificationMetadata = {
+		...(parseNotificationMetadata(match.metadata) ?? {}),
+		actionStatus
+	};
+
+	await db
+		.update(notification)
+		.set({
+			readAt: match.readAt ?? new Date(),
+			metadata: JSON.stringify(nextMeta)
+		})
+		.where(eq(notification.id, match.id));
+
+	const unreadCount = await getUnreadNotificationCount(userId);
+	notificationBroker.publishCount(userId, unreadCount);
 }
 
 export async function markNotificationRead(

@@ -125,10 +125,7 @@
 					<div class="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-base shadow-sm">
 						SC
 					</div>
-					<div class="hidden sm:flex flex-col">
-						<span class="font-bold text-base tracking-tight text-slate-900 dark:text-neutral-50">StudentCarpool</span>
-						<span class="text-[11px] font-medium text-slate-500 dark:text-neutral-400">{m.app_tagline()}</span>
-					</div>
+					<span class="hidden sm:inline font-bold text-base tracking-tight text-slate-900 dark:text-neutral-50">StudentCarpool</span>
 				</a>
 
 				<!-- Top Navigation Links -->

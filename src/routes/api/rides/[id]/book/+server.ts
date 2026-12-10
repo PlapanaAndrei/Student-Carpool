@@ -46,6 +46,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		driverId: current.driverId,
 		passengerName: locals.user.name,
 		rideId: params.id,
+		bookingId: created.id,
 		origin: current.origin,
 		destination: current.destination
 	});

@@ -181,12 +181,14 @@ export const notification = pgTable(
 		rideId: text('ride_id').references(() => ride.id, { onDelete: 'set null' }),
 		actorName: text('actor_name'),
 		metadata: text('metadata'),
+		dedupeKey: text('dedupe_key'),
 		readAt: timestamp('read_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 	},
 	(table) => [
 		index('notification_user_created_idx').on(table.userId, table.createdAt),
-		index('notification_user_read_idx').on(table.userId, table.readAt)
+		index('notification_user_read_idx').on(table.userId, table.readAt),
+		index('notification_user_dedupe_idx').on(table.userId, table.dedupeKey)
 	]
 );
 
@@ -197,8 +199,32 @@ export const notificationPreference = pgTable('notification_preference', {
 	bookingRequests: boolean('booking_requests').notNull().default(true),
 	bookingUpdates: boolean('booking_updates').notNull().default(true),
 	chatMessages: boolean('chat_messages').notNull().default(true),
+	rideReminders: boolean('ride_reminders').notNull().default(true),
+	emailAlerts: boolean('email_alerts').notNull().default(true),
+	pushEnabled: boolean('push_enabled').notNull().default(false),
+	quietHoursEnabled: boolean('quiet_hours_enabled').notNull().default(false),
+	quietHoursStart: text('quiet_hours_start').notNull().default('23:00'),
+	quietHoursEnd: text('quiet_hours_end').notNull().default('07:00'),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
 });
+
+export const pushSubscription = pgTable(
+	'push_subscription',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		endpoint: text('endpoint').notNull().unique(),
+		p256dh: text('p256dh').notNull(),
+		auth: text('auth').notNull(),
+		userAgent: text('user_agent').notNull().default(''),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [index('push_subscription_user_idx').on(table.userId)]
+);
 
 export type AppUserRecord = typeof appUser.$inferSelect;
 export type RideRecord = typeof ride.$inferSelect;
@@ -207,3 +233,4 @@ export type RideMessageRecord = typeof rideMessage.$inferSelect;
 export type UserPasskeyRecord = typeof userPasskey.$inferSelect;
 export type NotificationRecord = typeof notification.$inferSelect;
 export type NotificationPreferenceRecord = typeof notificationPreference.$inferSelect;
+export type PushSubscriptionRecord = typeof pushSubscription.$inferSelect;

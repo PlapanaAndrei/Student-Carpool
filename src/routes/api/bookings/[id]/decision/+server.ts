@@ -6,6 +6,7 @@ import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
 import { rideChatBroker } from '$lib/server/chat/broker';
 import { notifyBookingDecision } from '$lib/server/notifications/triggers';
+import { markBookingNotificationActioned } from '$lib/server/notifications/repository';
 import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 
@@ -69,14 +70,17 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 		[currentRide.driverId, targetBooking.passengerId]
 	);
 
-	await notifyBookingDecision({
-		passengerId: targetBooking.passengerId,
-		driverName: locals.user.name,
-		rideId: targetBooking.rideId,
-		origin: currentRide.origin,
-		destination: currentRide.destination,
-		decision: newStatus
-	});
+	await Promise.all([
+		notifyBookingDecision({
+			passengerId: targetBooking.passengerId,
+			driverName: locals.user.name,
+			rideId: targetBooking.rideId,
+			origin: currentRide.origin,
+			destination: currentRide.destination,
+			decision: newStatus
+		}),
+		markBookingNotificationActioned(locals.user.id, updated.id, newStatus)
+	]);
 
 	return json(updated, { status: 200 });
 };

@@ -1,11 +1,16 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import type { NotificationItem } from '$lib/domain/notifications';
 	import {
 		formatNotificationContent,
 		formatRelativeNotificationTime
 	} from '$lib/i18n/notificationText';
 	import * as m from '$lib/paraglide/messages';
+
+	interface LiveToast {
+		key: string;
+		item: NotificationItem;
+	}
 
 	let {
 		userId,
@@ -21,13 +26,62 @@
 	let items = $state<NotificationItem[]>([]);
 	let unreadCount = $state(0);
 	let busy = $state(false);
+	let actionBusyId = $state<string | null>(null);
 	let liveAnnouncement = $state('');
+	let toasts = $state<LiveToast[]>([]);
 	let bellRef = $state<HTMLDivElement | null>(null);
+
+	const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	$effect(() => {
 		items = initialItems;
 		unreadCount = initialUnreadCount;
 	});
+
+	// Dynamic browser tab title badge
+	$effect(() => {
+		if (typeof document === 'undefined') return;
+		const baseTitle = 'StudentCarpool';
+		document.title = unreadCount > 0 ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${baseTitle}` : baseTitle;
+		return () => {
+			document.title = baseTitle;
+		};
+	});
+
+	function dismissToast(key: string) {
+		const timer = toastTimers.get(key);
+		if (timer) {
+			clearTimeout(timer);
+			toastTimers.delete(key);
+		}
+		toasts = toasts.filter((t) => t.key !== key);
+	}
+
+	function pushToast(item: NotificationItem) {
+		const key = `${item.id}-${Date.now()}`;
+		toasts = [{ key, item }, ...toasts.filter((t) => t.item.id !== item.id)].slice(0, 3);
+		const timer = setTimeout(() => dismissToast(key), 5500);
+		toastTimers.set(key, timer);
+	}
+
+	function maybeShowBrowserNotification(item: NotificationItem) {
+		if (typeof window === 'undefined' || !('Notification' in window)) return;
+		if (!document.hidden || Notification.permission !== 'granted') return;
+		const content = formatNotificationContent(item);
+		try {
+			const n = new Notification(content.title, {
+				body: content.body,
+				tag: item.rideId ? `${item.type}-${item.rideId}` : item.id
+			});
+			n.onclick = () => {
+				window.focus();
+				if (item.link) void goto(item.link);
+				n.close();
+			};
+		} catch {
+			// Fallback ignored when browser requires SW
+		}
+	}
 
 	$effect(() => {
 		const uid = userId;
@@ -58,6 +112,7 @@
 				const payload = JSON.parse((ev as MessageEvent).data) as {
 					notification: NotificationItem;
 					unreadCount: number;
+					silent?: boolean;
 				};
 				if (payload.notification) {
 					items = [
@@ -66,6 +121,11 @@
 					].slice(0, 10);
 					const formatted = formatNotificationContent(payload.notification);
 					liveAnnouncement = `${formatted.title}: ${formatted.body}`;
+
+					if (!payload.silent) {
+						pushToast(payload.notification);
+						maybeShowBrowserNotification(payload.notification);
+					}
 				}
 				if (typeof payload.unreadCount === 'number') {
 					unreadCount = payload.unreadCount;
@@ -94,6 +154,8 @@
 			ac.abort();
 			es.close();
 			window.removeEventListener('online', onOnline);
+			for (const timer of toastTimers.values()) clearTimeout(timer);
+			toastTimers.clear();
 		};
 	});
 
@@ -126,6 +188,42 @@
 		}
 		if (item.link) {
 			await goto(item.link);
+		}
+	}
+
+	async function handleInlineDecision(
+		item: NotificationItem,
+		decision: 'accept' | 'reject',
+		ev: MouseEvent
+	) {
+		ev.stopPropagation();
+		const bookingId = item.metadata?.bookingId;
+		if (!bookingId || actionBusyId) return;
+
+		actionBusyId = item.id;
+		try {
+			const res = await fetch(`/api/bookings/${encodeURIComponent(bookingId)}/decision`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ decision })
+			});
+			if (res.ok) {
+				const status = decision === 'accept' ? 'accepted' : 'rejected';
+				const wasUnread = !item.readAt;
+				items = items.map((n) =>
+					n.id === item.id
+						? {
+								...n,
+								readAt: n.readAt ?? new Date().toISOString(),
+								metadata: { ...(n.metadata ?? {}), actionStatus: status }
+							}
+						: n
+				);
+				if (wasUnread) unreadCount = Math.max(0, unreadCount - 1);
+				await invalidateAll();
+			}
+		} finally {
+			actionBusyId = null;
 		}
 	}
 
@@ -214,7 +312,7 @@
 				</div>
 			</div>
 
-			<div class="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-neutral-800">
+			<div class="max-h-96 overflow-y-auto divide-y divide-slate-100 dark:divide-neutral-800">
 				{#if items.length === 0}
 					<div class="px-4 py-8 text-center text-xs text-slate-500 dark:text-neutral-400">
 						{m.notif_empty()}
@@ -222,32 +320,103 @@
 				{:else}
 					{#each items as item (item.id)}
 						{@const content = formatNotificationContent(item)}
-						<button
-							type="button"
-							role="menuitem"
-							onclick={() => handleItemClick(item)}
-							class="w-full text-left px-4 py-3 flex items-start gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-neutral-900 {!item.readAt
+						{@const canAct = item.type === 'booking_requested' && Boolean(item.metadata?.bookingId) && !item.metadata?.actionStatus}
+						<div
+							class="px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-neutral-900 {!item.readAt
 								? 'bg-blue-50/40 dark:bg-blue-950/20'
 								: ''}"
 						>
-							<span class="mt-1.5 h-2 w-2 rounded-full shrink-0 {item.readAt ? 'bg-slate-300 dark:bg-neutral-700' : typeDotClass(item.type)}"></span>
-							<div class="min-w-0 flex-1">
-								<div class="flex items-center justify-between gap-2">
-									<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
-										{content.title}
+							<button
+								type="button"
+								role="menuitem"
+								onclick={() => handleItemClick(item)}
+								class="w-full text-left flex items-start gap-3"
+							>
+								<span class="mt-1.5 h-2 w-2 rounded-full shrink-0 {item.readAt ? 'bg-slate-300 dark:bg-neutral-700' : typeDotClass(item.type)}"></span>
+								<div class="min-w-0 flex-1">
+									<div class="flex items-center justify-between gap-2">
+										<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
+											{content.title}
+										</p>
+										<span class="text-[10px] text-slate-400 dark:text-neutral-500 shrink-0">
+											{formatRelativeNotificationTime(item.createdAt)}
+										</span>
+									</div>
+									<p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5 line-clamp-2">
+										{content.body}
 									</p>
-									<span class="text-[10px] text-slate-400 dark:text-neutral-500 shrink-0">
-										{formatRelativeNotificationTime(item.createdAt)}
+								</div>
+							</button>
+
+							{#if canAct}
+								<div class="mt-2.5 ml-5 flex items-center gap-2">
+									<button
+										type="button"
+										disabled={actionBusyId === item.id}
+										onclick={(e) => handleInlineDecision(item, 'accept', e)}
+										class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors disabled:opacity-50"
+									>
+										{m.notif_action_accept()}
+									</button>
+									<button
+										type="button"
+										disabled={actionBusyId === item.id}
+										onclick={(e) => handleInlineDecision(item, 'reject', e)}
+										class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors disabled:opacity-50"
+									>
+										{m.notif_action_decline()}
+									</button>
+								</div>
+							{:else if item.metadata?.actionStatus}
+								<div class="mt-1.5 ml-5">
+									<span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full {item.metadata.actionStatus === 'accepted'
+										? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+										: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'}">
+										{item.metadata.actionStatus === 'accepted'
+											? m.notif_action_accepted_badge()
+											: m.notif_action_declined_badge()}
 									</span>
 								</div>
-								<p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5 line-clamp-2">
-									{content.body}
-								</p>
-							</div>
-						</button>
+							{/if}
+						</div>
 					{/each}
 				{/if}
 			</div>
 		</div>
 	{/if}
 </div>
+
+<!-- Live Toast Stack (bottom-right) -->
+{#if toasts.length > 0}
+	<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none">
+		{#each toasts as toast (toast.key)}
+			{@const content = formatNotificationContent(toast.item)}
+			<div class="pointer-events-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-lg p-3.5 flex items-start gap-3">
+				<span class="mt-1 h-2 w-2 rounded-full shrink-0 {typeDotClass(toast.item.type)}"></span>
+				<button
+					type="button"
+					onclick={() => {
+						dismissToast(toast.key);
+						void handleItemClick(toast.item);
+					}}
+					class="text-left min-w-0 flex-1"
+				>
+					<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
+						{content.title}
+					</p>
+					<p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5 line-clamp-2">
+						{content.body}
+					</p>
+				</button>
+				<button
+					type="button"
+					onclick={() => dismissToast(toast.key)}
+					aria-label={m.notif_toast_dismiss()}
+					class="text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200 text-xs leading-none p-1"
+				>
+					✕
+				</button>
+			</div>
+		{/each}
+	</div>
+{/if}

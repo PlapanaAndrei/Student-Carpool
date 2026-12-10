@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import {
 		filterNotifications,
 		type NotificationFilter,
@@ -17,6 +17,7 @@
 	let items = $state<NotificationItem[]>([]);
 	let activeFilter = $state<NotificationFilter>('all');
 	let busy = $state(false);
+	let actionBusyId = $state<string | null>(null);
 
 	$effect(() => {
 		items = data.notifications;
@@ -63,6 +64,35 @@
 		}
 	}
 
+	async function handleInlineDecision(item: NotificationItem, decision: 'accept' | 'reject') {
+		const bookingId = item.metadata?.bookingId;
+		if (!bookingId || actionBusyId) return;
+
+		actionBusyId = item.id;
+		try {
+			const res = await fetch(`/api/bookings/${encodeURIComponent(bookingId)}/decision`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ decision })
+			});
+			if (res.ok) {
+				const status = decision === 'accept' ? 'accepted' : 'rejected';
+				items = items.map((n) =>
+					n.id === item.id
+						? {
+								...n,
+								readAt: n.readAt ?? new Date().toISOString(),
+								metadata: { ...(n.metadata ?? {}), actionStatus: status }
+							}
+						: n
+				);
+				await invalidateAll();
+			}
+		} finally {
+			actionBusyId = null;
+		}
+	}
+
 	async function markAllRead() {
 		if (busy || unreadCount === 0) return;
 		busy = true;
@@ -96,32 +126,12 @@
 			method: 'DELETE'
 		}).catch(() => {});
 	}
-
-	function badgeClass(type: NotificationItem['type']): string {
-		switch (type) {
-			case 'booking_accepted':
-				return 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
-			case 'booking_rejected':
-			case 'booking_cancelled':
-				return 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
-			case 'chat_message':
-				return 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800';
-			default:
-				return 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
-		}
-	}
 </script>
 
 <div class="max-w-3xl mx-auto space-y-6">
 	<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
 		<div>
-			<div class="flex items-center gap-2.5">
-				<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.notif_title()}</h1>
-				<span class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-					<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-					{m.notif_live_status()}
-				</span>
-			</div>
+			<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.notif_title()}</h1>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-1">{m.notif_subtitle()}</p>
 		</div>
 
@@ -179,34 +189,65 @@
 			<ul class="divide-y divide-slate-100 dark:divide-neutral-800">
 				{#each visibleItems as item (item.id)}
 					{@const content = formatNotificationContent(item)}
+					{@const canAct = item.type === 'booking_requested' && Boolean(item.metadata?.bookingId) && !item.metadata?.actionStatus}
 					<li
 						class="p-4 sm:p-5 flex items-start justify-between gap-4 transition-colors {!item.readAt
 							? 'bg-blue-50/40 dark:bg-blue-950/20'
 							: 'hover:bg-slate-50/70 dark:hover:bg-neutral-900/60'}"
 					>
-						<button
-							type="button"
-							onclick={() => openItem(item)}
-							class="text-left min-w-0 flex-1"
-						>
-							<div class="flex flex-wrap items-center gap-2 mb-1">
-								{#if !item.readAt}
-									<span class="h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0"></span>
-								{/if}
-								<span class="text-sm font-semibold text-slate-900 dark:text-neutral-100">
-									{content.title}
-								</span>
-								<span class="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border {badgeClass(item.type)}">
-									{item.category}
-								</span>
-								<span class="text-[11px] text-slate-400 dark:text-neutral-500">
-									{formatRelativeNotificationTime(item.createdAt)}
-								</span>
-							</div>
-							<p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
-								{content.body}
-							</p>
-						</button>
+						<div class="min-w-0 flex-1">
+							<button
+								type="button"
+								onclick={() => openItem(item)}
+								class="text-left w-full"
+							>
+								<div class="flex flex-wrap items-center gap-2 mb-1">
+									{#if !item.readAt}
+										<span class="h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0"></span>
+									{/if}
+									<span class="text-sm font-semibold text-slate-900 dark:text-neutral-100">
+										{content.title}
+									</span>
+									<span class="text-[11px] text-slate-400 dark:text-neutral-500">
+										{formatRelativeNotificationTime(item.createdAt)}
+									</span>
+								</div>
+								<p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
+									{content.body}
+								</p>
+							</button>
+
+							{#if canAct}
+								<div class="mt-3 flex items-center gap-2">
+									<button
+										type="button"
+										disabled={actionBusyId === item.id}
+										onclick={() => handleInlineDecision(item, 'accept')}
+										class="px-3 py-1 rounded-md text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors disabled:opacity-50"
+									>
+										{m.notif_action_accept()}
+									</button>
+									<button
+										type="button"
+										disabled={actionBusyId === item.id}
+										onclick={() => handleInlineDecision(item, 'reject')}
+										class="px-3 py-1 rounded-md text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors disabled:opacity-50"
+									>
+										{m.notif_action_decline()}
+									</button>
+								</div>
+							{:else if item.metadata?.actionStatus}
+								<div class="mt-2">
+									<span class="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full {item.metadata.actionStatus === 'accepted'
+										? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+										: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'}">
+										{item.metadata.actionStatus === 'accepted'
+											? m.notif_action_accepted_badge()
+											: m.notif_action_declined_badge()}
+									</span>
+								</div>
+							{/if}
+						</div>
 
 						<div class="flex items-center gap-2 shrink-0">
 							{#if !item.readAt}
