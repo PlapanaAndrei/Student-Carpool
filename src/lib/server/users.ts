@@ -9,6 +9,7 @@ export interface AppUser {
 	email: string;
 	universityShortName: string;
 	universityName: string;
+	emailVerifiedAt: string | null;
 }
 
 function toAppUser(row: typeof appUser.$inferSelect): AppUser {
@@ -17,7 +18,8 @@ function toAppUser(row: typeof appUser.$inferSelect): AppUser {
 		name: row.name,
 		email: row.email,
 		universityShortName: row.universityShortName,
-		universityName: row.universityName
+		universityName: row.universityName,
+		emailVerifiedAt: row.emailVerifiedAt ? row.emailVerifiedAt.toISOString() : null
 	};
 }
 

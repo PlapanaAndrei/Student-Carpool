@@ -1,4 +1,5 @@
 import {
+	boolean,
 	index,
 	integer,
 	pgTable,
@@ -10,6 +11,8 @@ import {
 import type { BookingStatus, RideStatus } from '$lib/domain/types';
 import type { ChatRole } from '$lib/domain/chat';
 
+export type AuthTokenPurpose = 'verify_email' | 'reset_password' | 'magic_link';
+
 export const appUser = pgTable('app_user', {
 	id: text('id')
 		.primaryKey()
@@ -17,6 +20,7 @@ export const appUser = pgTable('app_user', {
 	name: text('name').notNull(),
 	email: text('email').notNull().unique(),
 	passwordHash: text('password_hash'),
+	emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
 	universityShortName: text('university_short_name').notNull(),
 	universityName: text('university_name').notNull(),
 	faculty: text('faculty').notNull().default(''),
@@ -27,14 +31,51 @@ export const appUser = pgTable('app_user', {
 export const userSession = pgTable(
 	'user_session',
 	{
+		// Stores SHA-256 hex digest of the cookie token (never raw token)
 		id: text('id').primaryKey(),
 		userId: text('user_id')
 			.notNull()
 			.references(() => appUser.id, { onDelete: 'cascade' }),
+		userAgent: text('user_agent').notNull().default(''),
+		ipAddress: text('ip_address').notNull().default(''),
+		lastUsedAt: timestamp('last_used_at', { withTimezone: true }).defaultNow().notNull(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 	},
 	(table) => [index('user_session_user_idx').on(table.userId)]
+);
+
+export const authToken = pgTable(
+	'auth_token',
+	{
+		tokenHash: text('token_hash').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		purpose: text('purpose').$type<AuthTokenPurpose>().notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [index('auth_token_user_purpose_idx').on(table.userId, table.purpose)]
+);
+
+export const userPasskey = pgTable(
+	'user_passkey',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		name: text('name').notNull().default('Passkey'),
+		publicKey: text('public_key').notNull(),
+		counter: integer('counter').notNull().default(0),
+		deviceType: text('device_type').notNull().default('singleDevice'),
+		backedUp: boolean('backed_up').notNull().default(false),
+		transports: text('transports').notNull().default('[]'),
+		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [index('user_passkey_user_idx').on(table.userId)]
 );
 
 export const ride = pgTable(
@@ -126,3 +167,4 @@ export type AppUserRecord = typeof appUser.$inferSelect;
 export type RideRecord = typeof ride.$inferSelect;
 export type BookingRecord = typeof booking.$inferSelect;
 export type RideMessageRecord = typeof rideMessage.$inferSelect;
+export type UserPasskeyRecord = typeof userPasskey.$inferSelect;
