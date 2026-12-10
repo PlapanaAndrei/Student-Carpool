@@ -4,6 +4,7 @@ import { booking } from '$lib/server/db/schema.carpool';
 import { respondToBooking, type Decision } from '$lib/domain/bookingDecision';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
+import { rideChatBroker } from '$lib/server/chat/broker';
 import { eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 
@@ -52,6 +53,20 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 	if (!updated) {
 		throw error(404, 'Booking could not be updated');
 	}
+
+	if (newStatus === 'rejected') {
+		rideChatBroker.disconnectUserFromRide(targetBooking.rideId, targetBooking.passengerId);
+	}
+
+	rideChatBroker.publishBookingUpdated(
+		{
+			rideId: targetBooking.rideId,
+			bookingId: updated.id,
+			action: newStatus,
+			passengerId: targetBooking.passengerId
+		},
+		[currentRide.driverId, targetBooking.passengerId]
+	);
 
 	return json(updated, { status: 200 });
 };

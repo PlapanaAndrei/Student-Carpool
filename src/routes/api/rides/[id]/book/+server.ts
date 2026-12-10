@@ -4,6 +4,7 @@ import { booking } from '$lib/server/db/schema.carpool';
 import { bookSeat } from '$lib/domain/booking';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
+import { rideChatBroker } from '$lib/server/chat/broker';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals }) => {
@@ -29,6 +30,16 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		.insert(booking)
 		.values({ rideId: params.id, passengerId: locals.user.id, status: 'pending' })
 		.returning();
+
+	rideChatBroker.publishBookingUpdated(
+		{
+			rideId: params.id,
+			bookingId: created.id,
+			action: 'booked',
+			passengerId: locals.user.id
+		},
+		[current.driverId, locals.user.id]
+	);
 
 	return json(created, { status: 201 });
 };
