@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { BookingStatus, RideStatus } from '$lib/domain/types';
 import type { ChatRole } from '$lib/domain/chat';
+import type { NotificationCategory, NotificationType } from '$lib/domain/notifications';
 
 export type AuthTokenPurpose = 'verify_email' | 'reset_password' | 'magic_link';
 
@@ -163,8 +164,46 @@ export const chatReadCursor = pgTable(
 	(table) => [primaryKey({ columns: [table.userId, table.rideId] })]
 );
 
+export const notification = pgTable(
+	'notification',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		userId: text('user_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		type: text('type').$type<NotificationType>().notNull(),
+		category: text('category').$type<NotificationCategory>().notNull(),
+		title: text('title').notNull(),
+		body: text('body').notNull(),
+		link: text('link'),
+		rideId: text('ride_id').references(() => ride.id, { onDelete: 'set null' }),
+		actorName: text('actor_name'),
+		metadata: text('metadata'),
+		readAt: timestamp('read_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [
+		index('notification_user_created_idx').on(table.userId, table.createdAt),
+		index('notification_user_read_idx').on(table.userId, table.readAt)
+	]
+);
+
+export const notificationPreference = pgTable('notification_preference', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => appUser.id, { onDelete: 'cascade' }),
+	bookingRequests: boolean('booking_requests').notNull().default(true),
+	bookingUpdates: boolean('booking_updates').notNull().default(true),
+	chatMessages: boolean('chat_messages').notNull().default(true),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
 export type AppUserRecord = typeof appUser.$inferSelect;
 export type RideRecord = typeof ride.$inferSelect;
 export type BookingRecord = typeof booking.$inferSelect;
 export type RideMessageRecord = typeof rideMessage.$inferSelect;
 export type UserPasskeyRecord = typeof userPasskey.$inferSelect;
+export type NotificationRecord = typeof notification.$inferSelect;
+export type NotificationPreferenceRecord = typeof notificationPreference.$inferSelect;

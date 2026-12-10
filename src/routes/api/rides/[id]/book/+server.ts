@@ -5,6 +5,7 @@ import { bookSeat } from '$lib/domain/booking';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
 import { rideChatBroker } from '$lib/server/chat/broker';
+import { notifyBookingRequested } from '$lib/server/notifications/triggers';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals }) => {
@@ -40,6 +41,14 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		},
 		[current.driverId, locals.user.id]
 	);
+
+	await notifyBookingRequested({
+		driverId: current.driverId,
+		passengerName: locals.user.name,
+		rideId: params.id,
+		origin: current.origin,
+		destination: current.destination
+	});
 
 	return json(created, { status: 201 });
 };

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { theme, type ThemeMode } from '$lib/client/theme.svelte';
+	import type { NotificationPreferences } from '$lib/domain/notifications';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 	import type { ActionData, PageData } from './$types';
@@ -9,6 +10,17 @@
 
 	let saving = $state(false);
 	let currentLocale = $derived(getLocale());
+	let notifPrefs = $state<NotificationPreferences>({
+		bookingRequests: true,
+		bookingUpdates: true,
+		chatMessages: true
+	});
+	let notifSaved = $state(false);
+	let notifSaving = $state(false);
+
+	$effect(() => {
+		notifPrefs = { ...data.notificationPreferences };
+	});
 
 	function switchLanguage(locale: 'en' | 'ro') {
 		if (locale === currentLocale) return;
@@ -17,6 +29,35 @@
 
 	function selectTheme(mode: ThemeMode) {
 		theme.setMode(mode);
+	}
+
+	async function toggleNotifPref(key: keyof NotificationPreferences) {
+		if (notifSaving) return;
+		const previous = { ...notifPrefs };
+		const nextValue = !notifPrefs[key];
+		notifPrefs = { ...notifPrefs, [key]: nextValue };
+		notifSaving = true;
+		notifSaved = false;
+		try {
+			const res = await fetch('/api/notifications/preferences', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ [key]: nextValue })
+			});
+			if (res.ok) {
+				const payload = await res.json();
+				if (payload.preferences) {
+					notifPrefs = payload.preferences;
+				}
+				notifSaved = true;
+			} else {
+				notifPrefs = previous;
+			}
+		} catch {
+			notifPrefs = previous;
+		} finally {
+			notifSaving = false;
+		}
 	}
 </script>
 
@@ -220,6 +261,64 @@
 			>
 				{m.settings_language_ro()}
 			</button>
+		</div>
+	</section>
+
+	<!-- Notification Preferences -->
+	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-5">
+		<div>
+			<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.settings_notif_title()}</h2>
+			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_subtitle()}</p>
+		</div>
+
+		{#if notifSaved}
+			<div class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+				{m.settings_notif_saved()}
+			</div>
+		{/if}
+
+		<div class="divide-y divide-slate-100 dark:divide-neutral-800">
+			{#each [
+				{
+					key: 'bookingRequests' as const,
+					label: m.settings_notif_booking_requests(),
+					desc: m.settings_notif_booking_requests_desc()
+				},
+				{
+					key: 'bookingUpdates' as const,
+					label: m.settings_notif_booking_updates(),
+					desc: m.settings_notif_booking_updates_desc()
+				},
+				{
+					key: 'chatMessages' as const,
+					label: m.settings_notif_chat_messages(),
+					desc: m.settings_notif_chat_messages_desc()
+				}
+			] as pref (pref.key)}
+				<div class="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+					<div>
+						<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{pref.label}</p>
+						<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{pref.desc}</p>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={notifPrefs[pref.key]}
+						aria-label={pref.label}
+						disabled={notifSaving}
+						onclick={() => toggleNotifPref(pref.key)}
+						class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs[pref.key]
+							? 'bg-blue-600'
+							: 'bg-slate-200 dark:bg-neutral-800'}"
+					>
+						<span
+							class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {notifPrefs[pref.key]
+								? 'translate-x-6'
+								: 'translate-x-1'}"
+						></span>
+					</button>
+				</div>
+			{/each}
 		</div>
 	</section>
 </div>

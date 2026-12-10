@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { theme } from '$lib/client/theme.svelte';
+	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
@@ -186,6 +187,14 @@
 					</span>
 				</button>
 
+				{#if data.currentUser}
+					<NotificationBell
+						userId={data.currentUser.id}
+						initialItems={data.initialNotifications}
+						initialUnreadCount={data.initialNotificationUnreadCount}
+					/>
+				{/if}
+
 				<div class="relative" bind:this={menuRef}>
 				{#if data.currentUser}
 					<button
@@ -196,14 +205,7 @@
 						class="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors text-left"
 					>
 						<div class="text-right hidden sm:block">
-							<div class="flex items-center justify-end gap-1.5">
-								<span class="text-xs font-semibold text-slate-900 dark:text-neutral-100">{data.currentUser.name}</span>
-								{#if data.currentUser.universityShortName}
-									<span class="text-[10px] font-semibold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800">
-										{data.currentUser.universityShortName}
-									</span>
-								{/if}
-							</div>
+							<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100">{data.currentUser.name}</p>
 							<p class="text-[11px] text-slate-500 dark:text-neutral-400">{data.currentUser.email}</p>
 						</div>
 						<div class="w-9 h-9 rounded-full bg-slate-100 border border-slate-300 text-slate-700 dark:bg-neutral-900 dark:border-neutral-700 dark:text-neutral-200 flex items-center justify-center text-xs font-bold shrink-0">
@@ -225,6 +227,14 @@
 							</div>
 
 							<div class="py-1 border-b border-slate-100 dark:border-neutral-800">
+								<a
+									href="/notifications"
+									role="menuitem"
+									onclick={() => (menuOpen = false)}
+									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+								>
+									{m.nav_notifications()}
+								</a>
 								<a
 									href="/settings"
 									role="menuitem"
@@ -284,9 +294,8 @@
 
 	<!-- Minimal Footer -->
 	<footer class="border-t border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-950 py-6 transition-colors">
-		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-neutral-400">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between text-xs text-slate-500 dark:text-neutral-400">
 			<p>{m.footer_copy()}</p>
-			<p class="text-slate-400 dark:text-neutral-500">{m.footer_sub()}</p>
 		</div>
 	</footer>
 </div>

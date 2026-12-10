@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
+import { getNotificationPreferences } from '$lib/server/notifications/repository';
 import * as m from '$lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -27,7 +28,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 		throw redirect(303, '/login');
 	}
 
-	return { profile: row };
+	const notificationPreferences = await getNotificationPreferences(locals.user.id);
+
+	return { profile: row, notificationPreferences };
 };
 
 export const actions: Actions = {

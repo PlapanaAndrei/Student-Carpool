@@ -15,6 +15,7 @@ import {
 	saveRideMessage
 } from '$lib/server/chat/repository';
 import { rideChatBroker } from '$lib/server/chat/broker';
+import { notifyChatMessage } from '$lib/server/notifications/triggers';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, url, locals }) => {
@@ -103,6 +104,15 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 
 	const participants = getRideChatParticipantIds(ride);
 	rideChatBroker.publishMessage(params.id, saved, participants);
+
+	await notifyChatMessage({
+		recipientIds: participants.filter((uid) => uid !== locals.user!.id),
+		senderName: locals.user.name,
+		rideId: params.id,
+		origin: ride.origin,
+		destination: ride.destination,
+		content
+	});
 
 	return json({ message: saved }, { status: 201 });
 };

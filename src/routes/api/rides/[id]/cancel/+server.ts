@@ -5,6 +5,7 @@ import { cancelBooking } from '$lib/domain/booking';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
 import { rideChatBroker } from '$lib/server/chat/broker';
+import { notifyBookingCancelled } from '$lib/server/notifications/triggers';
 import { eq, and } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 
@@ -47,6 +48,14 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		},
 		[current.driverId, locals.user.id]
 	);
+
+	await notifyBookingCancelled({
+		driverId: current.driverId,
+		passengerName: locals.user.name,
+		rideId: params.id,
+		origin: current.origin,
+		destination: current.destination
+	});
 
 	return json(updated, { status: 200 });
 };
