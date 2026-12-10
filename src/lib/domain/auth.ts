@@ -26,27 +26,73 @@ export interface ValidatedLogin {
 	password: string;
 }
 
+export interface PasswordStrength {
+	score: 0 | 1 | 2 | 3 | 4;
+	label: 'Foarte slabă' | 'Slabă' | 'Medie' | 'Bună' | 'Puternică';
+}
+
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 128;
 
-export function validateRegistrationInput(input: RegistrationInput): ValidatedRegistration {
-	const name = typeof input.name === 'string' ? input.name.trim() : '';
-	if (name.length < 2 || name.length > 80) {
-		throw new DomainError(
-			'INVALID_NAME',
-			'Numele complet trebuie să aibă între 2 și 80 de caractere.'
-		);
+// NIST SP 800-63B common/compromised password blocklist (normalized lowercase)
+const BLOCKED_COMMON_PASSWORDS = new Set([
+	'password1',
+	'password12',
+	'password123',
+	'password1234',
+	'parola123',
+	'parola1234',
+	'qwerty123',
+	'qwerty1234',
+	'12345678',
+	'123456789',
+	'1234567890',
+	'abc12345',
+	'abcdef12',
+	'student123',
+	'carpool123',
+	'admin123',
+	'admin1234',
+	'welcome1',
+	'welcome123',
+	'letmein1',
+	'letmein123',
+	'iloveyou1',
+	'unibuc123',
+	'romania123'
+]);
+
+export function isCommonPassword(password: string): boolean {
+	return BLOCKED_COMMON_PASSWORDS.has(password.trim().toLowerCase());
+}
+
+export function evaluatePasswordStrength(password: string): PasswordStrength {
+	if (!password) {
+		return { score: 0, label: 'Foarte slabă' };
 	}
 
-	const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-	if (!email || !isAuthorizedUniversityEmail(email)) {
-		throw new DomainError(
-			'UNAUTHORIZED_EMAIL',
-			'Folosește o adresă de e-mail instituțională validă dintr-o universitate din România (ex: @s.unibuc.ro, @stud.ubbcluj.ro, @stud.acs.upb.ro).'
-		);
+	if (isCommonPassword(password) || password.length < MIN_PASSWORD_LENGTH) {
+		return { score: 1, label: 'Slabă' };
 	}
 
-	const password = typeof input.password === 'string' ? input.password : '';
+	let points = 1;
+	if (password.length >= 12) points++;
+	if (/[a-z]/.test(password) && /[A-Z]/.test(password)) points++;
+	if (/[0-9]/.test(password) && /[^A-Za-z0-9]/.test(password)) points++;
+
+	const score = Math.min(4, points) as 1 | 2 | 3 | 4;
+	const labels: Record<1 | 2 | 3 | 4, PasswordStrength['label']> = {
+		1: 'Slabă',
+		2: 'Medie',
+		3: 'Bună',
+		4: 'Puternică'
+	};
+
+	return { score, label: labels[score] };
+}
+
+export function validatePasswordPair(passwordRaw: unknown, confirmPasswordRaw: unknown): string {
+	const password = typeof passwordRaw === 'string' ? passwordRaw : '';
 	if (password.length < MIN_PASSWORD_LENGTH) {
 		throw new DomainError(
 			'WEAK_PASSWORD',
@@ -65,12 +111,39 @@ export function validateRegistrationInput(input: RegistrationInput): ValidatedRe
 			'Parola trebuie să conțină cel puțin o literă și o cifră.'
 		);
 	}
+	if (isCommonPassword(password)) {
+		throw new DomainError(
+			'COMMON_PASSWORD',
+			'Această parolă este prea comună și nesigură. Alege o parolă unică.'
+		);
+	}
 
-	const confirmPassword = typeof input.confirmPassword === 'string' ? input.confirmPassword : '';
+	const confirmPassword = typeof confirmPasswordRaw === 'string' ? confirmPasswordRaw : '';
 	if (password !== confirmPassword) {
 		throw new DomainError('PASSWORD_MISMATCH', 'Parolele introduse nu coincid.');
 	}
 
+	return password;
+}
+
+export function validateRegistrationInput(input: RegistrationInput): ValidatedRegistration {
+	const name = typeof input.name === 'string' ? input.name.trim() : '';
+	if (name.length < 2 || name.length > 80) {
+		throw new DomainError(
+			'INVALID_NAME',
+			'Numele complet trebuie să aibă între 2 și 80 de caractere.'
+		);
+	}
+
+	const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+	if (!email || !isAuthorizedUniversityEmail(email)) {
+		throw new DomainError(
+			'UNAUTHORIZED_EMAIL',
+			'Folosește o adresă de e-mail instituțională validă dintr-o universitate din România (ex: @s.unibuc.ro, @stud.ubbcluj.ro, @stud.acs.upb.ro).'
+		);
+	}
+
+	const password = validatePasswordPair(input.password, input.confirmPassword);
 	const faculty = typeof input.faculty === 'string' ? input.faculty.trim().slice(0, 120) : '';
 
 	return { name, email, password, faculty };

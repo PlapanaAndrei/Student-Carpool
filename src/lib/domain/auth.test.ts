@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
+	evaluatePasswordStrength,
+	isCommonPassword,
 	sanitizeRedirectPath,
 	validateLoginInput,
+	validatePasswordPair,
 	validateRegistrationInput
 } from './auth';
 
@@ -18,15 +21,15 @@ describe('validateRegistrationInput', () => {
 		const res = validateRegistrationInput({
 			name: '  Radu Daniel  ',
 			email: '  Daniel.Radu@S.UniBuc.ro ',
-			password: 'Password123',
-			confirmPassword: 'Password123',
+			password: 'MyUnique!Ride99',
+			confirmPassword: 'MyUnique!Ride99',
 			faculty: '  Facultatea de Matematică și Informatică  '
 		});
 
 		expect(res).toEqual({
 			name: 'Radu Daniel',
 			email: 'daniel.radu@s.unibuc.ro',
-			password: 'Password123',
+			password: 'MyUnique!Ride99',
 			faculty: 'Facultatea de Matematică și Informatică'
 		});
 	});
@@ -37,46 +40,31 @@ describe('validateRegistrationInput', () => {
 				validateRegistrationInput({
 					name: 'Ion Popescu',
 					email: 'ion@gmail.com',
-					password: 'Password123',
-					confirmPassword: 'Password123'
+					password: 'MyUnique!Ride99',
+					confirmPassword: 'MyUnique!Ride99'
 				})
 			)
 		).toBe('UNAUTHORIZED_EMAIL');
 	});
 
-	test('rejects weak passwords and mismatched confirmation', () => {
-		expect(
-			codeOf(() =>
-				validateRegistrationInput({
-					name: 'Ion Popescu',
-					email: 'ion@s.unibuc.ro',
-					password: 'short1',
-					confirmPassword: 'short1'
-				})
-			)
-		).toBe('WEAK_PASSWORD');
+	test('rejects weak, common, and mismatched passwords', () => {
+		expect(codeOf(() => validatePasswordPair('short1', 'short1'))).toBe('WEAK_PASSWORD');
+		expect(codeOf(() => validatePasswordPair('onlyletters', 'onlyletters'))).toBe('WEAK_PASSWORD');
+		expect(codeOf(() => validatePasswordPair('Password123', 'Password123'))).toBe(
+			'COMMON_PASSWORD'
+		);
+		expect(codeOf(() => validatePasswordPair('MyUnique!Ride99', 'OtherPass99!'))).toBe(
+			'PASSWORD_MISMATCH'
+		);
+		expect(isCommonPassword('parola123')).toBe(true);
+	});
 
-		expect(
-			codeOf(() =>
-				validateRegistrationInput({
-					name: 'Ion Popescu',
-					email: 'ion@s.unibuc.ro',
-					password: 'onlyletters',
-					confirmPassword: 'onlyletters'
-				})
-			)
-		).toBe('WEAK_PASSWORD');
-
-		expect(
-			codeOf(() =>
-				validateRegistrationInput({
-					name: 'Ion Popescu',
-					email: 'ion@s.unibuc.ro',
-					password: 'Password123',
-					confirmPassword: 'Password456'
-				})
-			)
-		).toBe('PASSWORD_MISMATCH');
+	test('evaluates password strength levels accurately', () => {
+		expect(evaluatePasswordStrength('').score).toBe(0);
+		expect(evaluatePasswordStrength('Password123').score).toBe(1);
+		expect(evaluatePasswordStrength('abc12345x').score).toBe(1);
+		expect(evaluatePasswordStrength('MyCampusRide1').score).toBe(3);
+		expect(evaluatePasswordStrength('MyCampus!Ride2026').score).toBe(4);
 	});
 
 	test('rejects too-short names', () => {
@@ -85,8 +73,8 @@ describe('validateRegistrationInput', () => {
 				validateRegistrationInput({
 					name: 'A',
 					email: 'a@s.unibuc.ro',
-					password: 'Password123',
-					confirmPassword: 'Password123'
+					password: 'MyUnique!Ride99',
+					confirmPassword: 'MyUnique!Ride99'
 				})
 			)
 		).toBe('INVALID_NAME');
