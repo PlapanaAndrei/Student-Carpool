@@ -10,3 +10,20 @@
 		background-color: #000000;
 	}
 }
+
+@media print {
+	html,
+	body {
+		background: #ffffff !important;
+		color: #0f172a !important;
+	}
+	header,
+	footer,
+	.no-print {
+		display: none !important;
+	}
+	main {
+		max-width: 100% !important;
+		padding: 0 !important;
+	}
+}

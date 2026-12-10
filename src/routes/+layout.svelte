@@ -151,6 +151,16 @@
 							</span>
 						{/if}
 					</a>
+					{#if data.currentUser}
+						<a
+							href="/analytics"
+							class="py-5 border-b-2 transition-colors {page.url.pathname.startsWith('/analytics')
+								? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-600 dark:border-blue-400'
+								: 'border-transparent hover:text-slate-900 dark:hover:text-white'}"
+						>
+							{m.nav_analytics()}
+						</a>
+					{/if}
 				</nav>
 			</div>
 
