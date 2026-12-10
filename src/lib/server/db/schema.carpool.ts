@@ -16,12 +16,26 @@ export const appUser = pgTable('app_user', {
 		.$defaultFn(() => crypto.randomUUID()),
 	name: text('name').notNull(),
 	email: text('email').notNull().unique(),
+	passwordHash: text('password_hash'),
 	universityShortName: text('university_short_name').notNull(),
 	universityName: text('university_name').notNull(),
 	faculty: text('faculty').notNull().default(''),
 	rating: real('rating').notNull().default(5.0),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 });
+
+export const userSession = pgTable(
+	'user_session',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [index('user_session_user_idx').on(table.userId)]
+);
 
 export const ride = pgTable(
 	'ride',

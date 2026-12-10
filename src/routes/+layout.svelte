@@ -9,8 +9,6 @@
 
 	let menuOpen = $state(false);
 	let busy = $state(false);
-	let loginEmail = $state('');
-	let loginError = $state<string | null>(null);
 	let menuRef = $state<HTMLDivElement | null>(null);
 	let unreadCount = $state(0);
 
@@ -38,36 +36,6 @@
 			menuOpen = false;
 			unreadCount = 0;
 			await invalidateAll();
-		} finally {
-			busy = false;
-		}
-	}
-
-	async function handleLogin(event: Event) {
-		event.preventDefault();
-		if (!loginEmail.trim()) return;
-
-		busy = true;
-		loginError = null;
-
-		try {
-			const res = await fetch('/api/session', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ action: 'login', email: loginEmail.trim() })
-			});
-
-			const body = await res.json().catch(() => ({}));
-			if (!res.ok) {
-				loginError = body.message || 'Autentificarea a eșuat.';
-				return;
-			}
-
-			loginEmail = '';
-			menuOpen = false;
-			await invalidateAll();
-		} catch {
-			loginError = 'Eroare de conexiune.';
 		} finally {
 			busy = false;
 		}
@@ -152,7 +120,6 @@
 					</div>
 					<div class="hidden sm:flex flex-col">
 						<span class="font-bold text-base tracking-tight text-slate-900">StudentCarpool</span>
-						<span class="text-[11px] font-medium text-slate-500">Rețeaua Universitară din România</span>
 					</div>
 				</a>
 
@@ -235,54 +202,20 @@
 						</div>
 					{/if}
 				{:else}
-					<button
-						type="button"
-						onclick={() => {
-							loginError = null;
-							menuOpen = !menuOpen;
-						}}
-						aria-haspopup="menu"
-						aria-expanded={menuOpen}
-						class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
-					>
-						Conectare
-					</button>
-
-					{#if menuOpen}
-						<form
-							onsubmit={handleLogin}
-							class="absolute right-0 mt-2 w-72 rounded-xl bg-white border border-slate-200 shadow-lg p-3.5 z-40 space-y-3"
+					<div class="flex items-center gap-2">
+						<a
+							href="/login"
+							class="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
 						>
-							<div>
-								<p class="text-xs font-semibold text-slate-900">Autentificare universitară</p>
-								<p class="text-[11px] text-slate-500 mt-0.5">
-									Introdu adresa ta de e-mail instituțională.
-								</p>
-							</div>
-
-							<div>
-								<input
-									type="email"
-									required
-									bind:value={loginEmail}
-									placeholder="nume.prenume@s.unibuc.ro"
-									class="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-								/>
-							</div>
-
-							{#if loginError}
-								<p class="text-[11px] text-rose-600 leading-snug">{loginError}</p>
-							{/if}
-
-							<button
-								type="submit"
-								disabled={busy || !loginEmail.trim()}
-								class="w-full px-3 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50"
-							>
-								{busy ? 'Se conectează...' : 'Continuă'}
-							</button>
-						</form>
-					{/if}
+							Autentificare
+						</a>
+						<a
+							href="/register"
+							class="px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+						>
+							Înregistrare
+						</a>
+					</div>
 				{/if}
 			</div>
 		</div>
@@ -293,11 +226,9 @@
 		{@render children()}
 	</main>
 
-	<!-- Minimal Footer -->
 	<footer class="border-t border-slate-200 bg-white py-6">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-			<p>© 2026 StudentCarpool — Rețeaua Națională de Carpooling Universitar din România.</p>
-			<p class="text-slate-400">Mobilitate studențească sustenabilă pentru toate universitățile acreditate.</p>
+			<p>© 2026 StudentCarpool</p>
 		</div>
 	</footer>
 </div>
