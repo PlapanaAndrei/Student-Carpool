@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import RideChat from '$lib/components/RideChat.svelte';
+	import * as m from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -64,7 +66,8 @@
 
 	function formatDate(isoString: string) {
 		const date = new Date(isoString);
-		return date.toLocaleDateString('ro-RO', {
+		const loc = getLocale() === 'ro' ? 'ro-RO' : 'en-US';
+		return date.toLocaleDateString(loc, {
 			weekday: 'long',
 			day: 'numeric',
 			month: 'long',
@@ -86,33 +89,30 @@
 			const body = await res.json().catch(() => ({}));
 
 			if (res.ok) {
-				feedback = {
-					type: 'success',
-					message: 'Cererea de rezervare a fost înregistrată și trimisă șoferului spre confirmare.'
-				};
+				feedback = { type: 'success', message: m.rides_msg_booked() };
 				await invalidateAll();
 			} else {
 				const errorMsg =
 					res.status === 401
-						? 'Trebuie să fii conectat pentru a rezerva un loc.'
+						? m.rides_err_auth()
 						: body.error === 'ALREADY_BOOKED'
-							? 'Ai deja o rezervare activă pentru această cursă.'
+							? m.rides_err_already_booked()
 							: body.error === 'RIDE_FULL'
-								? 'Ne pare rău, toate locurile pentru această cursă au fost ocupate.'
+								? m.rides_err_full()
 								: body.error === 'DRIVER_CANNOT_BOOK'
-									? 'Nu poți rezerva un loc la propria ta cursă.'
-									: body.message || 'Nu s-a putut efectua rezervarea.';
+									? m.rides_err_driver_self()
+									: body.message || m.rides_err_book_generic();
 				feedback = { type: 'error', message: errorMsg };
 			}
 		} catch (err: any) {
-			feedback = { type: 'error', message: `Eroare de conexiune: ${err.message}` };
+			feedback = { type: 'error', message: m.rides_err_network({ message: err.message }) };
 		} finally {
 			isProcessing = false;
 		}
 	}
 
 	async function handleCancel(rideId: string) {
-		if (!confirm('Ești sigur că dorești să anulezi rezervarea?')) return;
+		if (!confirm(m.rides_cancel_confirm())) return;
 
 		isProcessing = true;
 		feedback = null;
@@ -129,19 +129,16 @@
 				if (openChatRideId === rideId) {
 					openChatRideId = null;
 				}
-				feedback = {
-					type: 'info',
-					message: 'Rezervarea a fost anulată. Locul a fost repus în disponibilitate.'
-				};
+				feedback = { type: 'info', message: m.rides_msg_cancelled() };
 				await invalidateAll();
 			} else {
 				feedback = {
 					type: 'error',
-					message: body.message || 'Eroare la anularea rezervării.'
+					message: body.message || m.rides_err_cancel_generic()
 				};
 			}
 		} catch (err: any) {
-			feedback = { type: 'error', message: `Eroare de rețea: ${err.message}` };
+			feedback = { type: 'error', message: m.rides_err_network({ message: err.message }) };
 		} finally {
 			isProcessing = false;
 		}
@@ -163,17 +160,20 @@
 			if (res.ok) {
 				feedback = {
 					type: 'success',
-					message: `Cererea pasagerului a fost ${decision === 'accept' ? 'acceptată' : 'respinsă'}.`
+					message:
+						decision === 'accept'
+							? m.rides_msg_decision_accepted()
+							: m.rides_msg_decision_rejected()
 				};
 				await invalidateAll();
 			} else {
 				feedback = {
 					type: 'error',
-					message: body.message || 'Nu s-a putut procesa decizia.'
+					message: body.message || m.rides_err_decision_generic()
 				};
 			}
 		} catch (err: any) {
-			feedback = { type: 'error', message: `Eroare de rețea: ${err.message}` };
+			feedback = { type: 'error', message: m.rides_err_network({ message: err.message }) };
 		} finally {
 			isProcessing = false;
 		}
@@ -184,13 +184,8 @@
 	<!-- Page Header -->
 	<div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
 		<div class="max-w-3xl">
-			<h1 class="text-2xl font-bold text-slate-900">
-				Curse între campusurile universitare și provincie
-			</h1>
-			<p class="text-sm text-slate-600 mt-1.5 leading-relaxed">
-				Rețea deschisă studenților din toate universitățile acreditate din România.
-				Găsește colegi care călătoresc în același oraș la sfârșit de săptămână și călătorește în siguranță cu cont instituțional validat.
-			</p>
+			<h1 class="text-2xl font-bold text-slate-900">{m.rides_title()}</h1>
+			<p class="text-sm text-slate-600 mt-1.5 leading-relaxed">{m.rides_subtitle()}</p>
 		</div>
 
 		<!-- University Hub Selector & Search Bar -->
@@ -198,12 +193,12 @@
 			{#if activeTab === 'all'}
 				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 					<div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 text-xs font-medium text-slate-600">
-						<span class="text-slate-400 font-normal shrink-0">Centru universitar:</span>
+						<span class="text-slate-400 font-normal shrink-0">{m.rides_university_label()}</span>
 						<button
 							onclick={() => (selectedUniversity = 'all')}
 							class="px-2.5 py-1 rounded-md transition-colors shrink-0 {selectedUniversity === 'all' ? 'bg-blue-600 text-white font-semibold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}"
 						>
-							Toate ({data.rides.length})
+							{m.rides_all_universities({ count: data.rides.length })}
 						</button>
 						{#each activeUniversities as uni (uni.id)}
 							<button
@@ -219,7 +214,7 @@
 						<input
 							type="text"
 							bind:value={searchQuery}
-							placeholder="Caută destinație sau campus..."
+							placeholder={m.rides_search_placeholder()}
 							class="w-full pl-3 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 						{#if searchQuery}
@@ -240,21 +235,21 @@
 					onclick={() => (activeTab = 'all')}
 					class="px-3 py-1.5 rounded-md transition-all {activeTab === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'}"
 				>
-					Curse disponibile
+					{m.rides_tab_available()}
 				</button>
 				{#if data.currentUser}
 					<button
 						onclick={() => (activeTab = 'my-bookings')}
 						class="px-3 py-1.5 rounded-md transition-all {activeTab === 'my-bookings' ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'}"
 					>
-						Rezervările mele
+						{m.rides_tab_my_bookings()}
 					</button>
 					{#if hasDriverRides}
 						<button
 							onclick={() => (activeTab = 'my-rides')}
 							class="px-3 py-1.5 rounded-md transition-all {activeTab === 'my-rides' ? 'bg-white text-blue-700 shadow-sm' : 'hover:text-slate-900'}"
 						>
-							Cursele mele (Șofer)
+							{m.rides_tab_my_rides()}
 						</button>
 					{/if}
 				{/if}
@@ -275,7 +270,7 @@
 	<div class="space-y-4">
 		{#if displayedRides.length === 0}
 			<div class="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 text-sm">
-				Nu a fost găsită nicio cursă conform filtrelor selectate.
+				{m.rides_empty()}
 			</div>
 		{:else}
 			{#each displayedRides as ride (ride.id)}
@@ -289,7 +284,6 @@
 
 				<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden hover:border-slate-300 transition-colors">
 					<div class="p-5 sm:p-6">
-						<!-- Top row -->
 						<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
 							<div class="space-y-1">
 								<div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500">
@@ -298,7 +292,7 @@
 									</span>
 									{#if isDriverOfRide}
 										<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-											Cursa ta
+											{m.rides_your_ride()}
 										</span>
 									{/if}
 									<span>•</span>
@@ -312,7 +306,7 @@
 								</h2>
 
 								<p class="text-xs text-slate-500 flex items-center gap-1.5 pt-0.5">
-									<span class="font-medium text-slate-700">Punct de întâlnire:</span>
+									<span class="font-medium text-slate-700">{m.rides_meeting_point()}</span>
 									<span>{ride.meetingPoint}</span>
 								</p>
 							</div>
@@ -324,11 +318,13 @@
 								<div class="text-xs mt-0.5">
 									{#if ride.availableSeats > 0}
 										<span class="font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-											{ride.availableSeats} {ride.availableSeats === 1 ? 'loc disponibil' : 'locuri disponibile'}
+											{ride.availableSeats === 1
+												? m.rides_seat_one()
+												: m.rides_seat_many({ count: ride.availableSeats })}
 										</span>
 									{:else}
 										<span class="font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-											Complet rezervat
+											{m.rides_full()}
 										</span>
 									{/if}
 								</div>
@@ -351,45 +347,44 @@
 							</div>
 
 							<div class="text-slate-500 text-[11px] sm:text-right">
-								<p><span class="text-slate-700 font-medium">Autovehicul:</span> {ride.carModel} ({ride.carColor})</p>
-								<p>Capacitate totală: {ride.totalSeats} pasageri</p>
+								<p><span class="text-slate-700 font-medium">{m.rides_vehicle()}</span> {ride.carModel} ({ride.carColor})</p>
+								<p>{m.rides_capacity({ count: ride.totalSeats })}</p>
 							</div>
 						</div>
 
-						<!-- Driver Actions (visible whenever logged in as this ride's driver) -->
 						{#if isDriverOfRide}
 							<div class="mt-5 pt-4 border-t border-slate-100 space-y-3">
 								<div class="flex flex-wrap items-center justify-between gap-3">
 									<h3 class="text-xs font-bold text-slate-800">
-										Cereri de rezervare ({pendingRequests.length} în așteptare)
+										{m.rides_requests_title({ count: pendingRequests.length })}
 									</h3>
-									<div class="flex items-center gap-2">
-										<button
-											onclick={() =>
-												(openChatRideId = openChatRideId === ride.id ? null : ride.id)}
-											class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors"
-										>
-											<span>{openChatRideId === ride.id ? 'Ascunde chat' : 'Chat cursă'}</span>
-											{#if ride.unreadChatCount > 0}
-												<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
-													{ride.unreadChatCount}
-												</span>
-											{/if}
-										</button>
-									</div>
+									<button
+										onclick={() =>
+											(openChatRideId = openChatRideId === ride.id ? null : ride.id)}
+										class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors"
+									>
+										<span>{openChatRideId === ride.id ? m.rides_chat_hide() : m.rides_chat_open()}</span>
+										{#if ride.unreadChatCount > 0}
+											<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+												{ride.unreadChatCount}
+											</span>
+										{/if}
+									</button>
 								</div>
 
 								{#if pendingRequests.length === 0}
-									<p class="text-xs text-slate-400 italic">Nu există cereri în așteptare pentru această cursă.</p>
+									<p class="text-xs text-slate-400 italic">{m.rides_requests_empty()}</p>
 								{:else}
 									<div class="space-y-2">
 										{#each pendingRequests as req}
 											<div class="bg-slate-50 p-3 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
 												<div>
 													<p class="font-semibold text-slate-800">
-														Pasager: {req.passengerName}
+														{m.rides_passenger_label({ name: req.passengerName })}
 													</p>
-													<p class="text-slate-500 text-[11px]">Solicită 1 loc • Punct întâlnire: {ride.meetingPoint}</p>
+													<p class="text-slate-500 text-[11px]">
+														{m.rides_request_details({ point: ride.meetingPoint })}
+													</p>
 												</div>
 
 												<div class="flex items-center gap-2">
@@ -398,14 +393,14 @@
 														disabled={isProcessing || !req.id}
 														class="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition-colors disabled:opacity-50"
 													>
-														Acceptă cererea
+														{m.rides_accept()}
 													</button>
 													<button
 														onclick={() => handleDriverDecision(req.id || '', 'reject')}
 														disabled={isProcessing || !req.id}
 														class="px-3 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold text-xs transition-colors disabled:opacity-50"
 													>
-														Respinge
+														{m.rides_reject()}
 													</button>
 												</div>
 											</div>
@@ -414,24 +409,21 @@
 								{/if}
 							</div>
 						{:else}
-							<!-- Passenger Actions -->
 							<div class="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
 								<div>
 									{#if userBooking}
 										<div class="flex items-center gap-2 text-xs">
-											<span class="font-medium text-slate-700">Status rezervare:</span>
+											<span class="font-medium text-slate-700">{m.rides_booking_status()}</span>
 											<span class="px-2 py-0.5 rounded font-semibold {userBooking.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : userBooking.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'}">
 												{userBooking.status === 'accepted'
-													? 'Confirmată de șofer'
+													? m.rides_status_accepted()
 													: userBooking.status === 'pending'
-														? 'În așteptarea confirmării șoferului'
-														: 'Respinsă de șofer'}
+														? m.rides_status_pending()
+														: m.rides_status_rejected()}
 											</span>
 										</div>
 									{:else}
-										<p class="text-[11px] text-slate-400">
-											Rezervarea se transmite instant prin platformă.
-										</p>
+										<p class="text-[11px] text-slate-400">{m.rides_instant_hint()}</p>
 									{/if}
 								</div>
 
@@ -442,7 +434,7 @@
 												(openChatRideId = openChatRideId === ride.id ? null : ride.id)}
 											class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors"
 										>
-											<span>{openChatRideId === ride.id ? 'Ascunde chat' : 'Chat cursă'}</span>
+											<span>{openChatRideId === ride.id ? m.rides_chat_hide() : m.rides_chat_open()}</span>
 											{#if ride.unreadChatCount > 0}
 												<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
 													{ride.unreadChatCount}
@@ -454,7 +446,7 @@
 											disabled={isProcessing}
 											class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors disabled:opacity-50"
 										>
-											Anulează rezervarea
+											{m.rides_cancel_btn()}
 										</button>
 									{:else if !userBooking}
 										<button
@@ -462,7 +454,7 @@
 											disabled={isProcessing || ride.availableSeats <= 0}
 											class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 										>
-											{ride.availableSeats > 0 ? 'Rezervă 1 loc' : 'Fără locuri'}
+											{ride.availableSeats > 0 ? m.rides_book_btn() : m.rides_no_seats()}
 										</button>
 									{/if}
 								</div>

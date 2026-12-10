@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { evaluatePasswordStrength } from '$lib/domain/auth';
 	import { resolveUniversityByEmail } from '$lib/domain/university';
+	import * as m from '$lib/paraglide/messages';
 	import type { ActionData } from './$types';
 
 	let { form }: { form: ActionData } = $props();
@@ -24,10 +25,8 @@
 <div class="max-w-md mx-auto py-6">
 	<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 sm:p-8">
 		<div class="mb-6">
-			<h1 class="text-xl font-bold text-slate-900">Creează cont universitar</h1>
-			<p class="text-xs text-slate-500 mt-1">
-				Înregistrează-te cu adresa de e-mail instituțională pentru a rezerva sau publica curse.
-			</p>
+			<h1 class="text-xl font-bold text-slate-900">{m.auth_register_title()}</h1>
+			<p class="text-xs text-slate-500 mt-1">{m.auth_register_subtitle()}</p>
 		</div>
 
 		{#if form?.error}
@@ -49,7 +48,7 @@
 		>
 			<div>
 				<label for="name" class="block text-xs font-semibold text-slate-700 mb-1.5">
-					Nume complet
+					{m.auth_name_label()}
 				</label>
 				<input
 					id="name"
@@ -58,14 +57,14 @@
 					required
 					autocomplete="name"
 					value={form?.values?.name ?? ''}
-					placeholder="Ex: Andrei Popescu"
+					placeholder={m.auth_name_placeholder()}
 					class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
 
 			<div>
 				<label for="email" class="block text-xs font-semibold text-slate-700 mb-1.5">
-					E-mail instituțional
+					{m.auth_email_label()}
 				</label>
 				<input
 					id="email"
@@ -74,30 +73,28 @@
 					required
 					autocomplete="email"
 					bind:value={emailInput}
-					placeholder="nume.prenume@s.unibuc.ro"
+					placeholder={m.auth_email_placeholder()}
 					class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 				{#if detectedUniversity}
 					<p class="mt-1.5 text-[11px] font-medium text-emerald-700">
-						Universitate recunoscută: {detectedUniversity.name} ({detectedUniversity.city})
+						{m.auth_uni_detected({ name: detectedUniversity.name, city: detectedUniversity.city })}
 					</p>
 				{:else}
-					<p class="mt-1.5 text-[11px] text-slate-400">
-						Acceptă domenii universitare din România (@s.unibuc.ro, @stud.ubbcluj.ro, @stud.acs.upb.ro etc.).
-					</p>
+					<p class="mt-1.5 text-[11px] text-slate-400">{m.auth_uni_hint()}</p>
 				{/if}
 			</div>
 
 			<div>
 				<label for="faculty" class="block text-xs font-semibold text-slate-700 mb-1.5">
-					Facultate <span class="font-normal text-slate-400">(opțional)</span>
+					{m.auth_faculty_label()} <span class="font-normal text-slate-400">{m.auth_optional()}</span>
 				</label>
 				<input
 					id="faculty"
 					name="faculty"
 					type="text"
 					value={form?.values?.faculty ?? ''}
-					placeholder="Ex: Facultatea de Matematică și Informatică"
+					placeholder={m.auth_faculty_placeholder()}
 					class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
@@ -105,14 +102,14 @@
 			<div>
 				<div class="flex items-center justify-between mb-1.5">
 					<label for="password" class="block text-xs font-semibold text-slate-700">
-						Parolă
+						{m.auth_password_label()}
 					</label>
 					<button
 						type="button"
 						onclick={() => (showPassword = !showPassword)}
 						class="text-[11px] font-medium text-blue-600 hover:text-blue-700"
 					>
-						{showPassword ? 'Ascunde' : 'Arată'}
+						{showPassword ? m.auth_hide() : m.auth_show()}
 					</button>
 				</div>
 				<input
@@ -123,7 +120,7 @@
 					minlength="8"
 					autocomplete="new-password"
 					bind:value={passwordInput}
-					placeholder="Minim 8 caractere, o literă și o cifră"
+					placeholder={m.auth_password_new_placeholder()}
 					class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 				{#if passwordInput.length > 0}
@@ -142,7 +139,7 @@
 							{/each}
 						</div>
 						<p class="text-[11px] text-slate-500">
-							Putere parolă: <span class="font-semibold">{strength.label}</span>
+							{m.auth_password_strength()} <span class="font-semibold">{strength.label}</span>
 						</p>
 					</div>
 				{/if}
@@ -150,7 +147,7 @@
 
 			<div>
 				<label for="confirmPassword" class="block text-xs font-semibold text-slate-700 mb-1.5">
-					Confirmă parola
+					{m.auth_confirm_password_label()}
 				</label>
 				<input
 					id="confirmPassword"
@@ -159,7 +156,7 @@
 					required
 					minlength="8"
 					autocomplete="new-password"
-					placeholder="Repetă parola"
+					placeholder={m.auth_confirm_password_placeholder()}
 					class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
@@ -169,14 +166,14 @@
 				disabled={submitting}
 				class="w-full mt-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors disabled:opacity-50"
 			>
-				{submitting ? 'Se creează contul...' : 'Creează cont'}
+				{submitting ? m.auth_register_busy() : m.auth_register_btn()}
 			</button>
 		</form>
 
 		<p class="mt-6 text-center text-xs text-slate-500">
-			Ai deja cont?
+			{m.auth_have_account()}
 			<a href="/login" class="font-semibold text-blue-600 hover:text-blue-700">
-				Autentifică-te
+				{m.nav_login()}
 			</a>
 		</p>
 	</div>

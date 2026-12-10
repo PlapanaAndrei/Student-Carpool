@@ -2,6 +2,7 @@
 	import '../app.css';
 	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import * as m from '$lib/paraglide/messages';
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
 
@@ -120,6 +121,7 @@
 					</div>
 					<div class="hidden sm:flex flex-col">
 						<span class="font-bold text-base tracking-tight text-slate-900">StudentCarpool</span>
+						<span class="text-[11px] font-medium text-slate-500">{m.app_tagline()}</span>
 					</div>
 				</a>
 
@@ -131,7 +133,7 @@
 							? 'text-blue-600 font-semibold border-blue-600'
 							: 'border-transparent hover:text-slate-900'}"
 					>
-						Curse
+						{m.nav_rides()}
 					</a>
 					<a
 						href="/chat"
@@ -139,7 +141,7 @@
 							? 'text-blue-600 font-semibold border-blue-600'
 							: 'border-transparent hover:text-slate-900'}"
 					>
-						<span>Chat</span>
+						<span>{m.nav_chat()}</span>
 						{#if unreadCount > 0}
 							<span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[11px] font-bold bg-rose-600 text-white">
 								{unreadCount > 99 ? '99+' : unreadCount}
@@ -190,12 +192,20 @@
 
 							<div class="py-1 border-b border-slate-100">
 								<a
+									href="/settings"
+									role="menuitem"
+									onclick={() => (menuOpen = false)}
+									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors"
+								>
+									{m.nav_settings()}
+								</a>
+								<a
 									href="/settings/security"
 									role="menuitem"
 									onclick={() => (menuOpen = false)}
 									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors"
 								>
-									Securitate & Sesiuni
+									{m.nav_security()}
 								</a>
 							</div>
 
@@ -207,7 +217,7 @@
 									onclick={handleLogout}
 									class="w-full text-left px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors disabled:opacity-50"
 								>
-									Deconectare
+									{m.nav_logout()}
 								</button>
 							</div>
 						</div>
@@ -218,13 +228,13 @@
 							href="/login"
 							class="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
 						>
-							Autentificare
+							{m.nav_login()}
 						</a>
 						<a
 							href="/register"
 							class="px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
 						>
-							Înregistrare
+							{m.nav_register()}
 						</a>
 					</div>
 				{/if}
@@ -237,9 +247,11 @@
 		{@render children()}
 	</main>
 
+	<!-- Minimal Footer -->
 	<footer class="border-t border-slate-200 bg-white py-6">
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-			<p>© 2026 StudentCarpool</p>
+			<p>{m.footer_copy()}</p>
+			<p class="text-slate-400">{m.footer_sub()}</p>
 		</div>
 	</footer>
 </div>

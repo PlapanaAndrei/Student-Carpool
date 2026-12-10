@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import * as m from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
 	import {
 		MAX_CHAT_MESSAGE_LENGTH,
 		type ChatReadEvent,
@@ -70,7 +72,7 @@
 
 	function upsertMessage(incoming: RideChatMessage) {
 		const existingIndex = messages.findIndex(
-			(m) => m.id === incoming.id || (incoming.clientId && m.clientId === incoming.clientId)
+			(msg) => msg.id === incoming.id || (incoming.clientId && msg.clientId === incoming.clientId)
 		);
 
 		if (existingIndex !== -1) {
@@ -86,7 +88,8 @@
 	function formatTime(iso: string): string {
 		const date = new Date(iso);
 		if (Number.isNaN(date.getTime())) return '';
-		return date.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+		const loc = getLocale() === 'ro' ? 'ro-RO' : 'en-US';
+		return date.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
 	}
 
 	function isReadByOther(msg: UiChatMessage): boolean {
@@ -149,7 +152,6 @@
 		const activeUserId = currentUserId;
 		const ac = new AbortController();
 
-		// Reset cleanly when switching rides or accounts
 		messages = [];
 		typingUsers = {};
 		otherReadAt = null;
@@ -170,7 +172,7 @@
 
 				const data = await res.json().catch(() => ({}));
 				if (!res.ok) {
-					errorMsg = data.message || 'Nu s-a putut încărca istoricul conversației.';
+					errorMsg = data.message || m.chat_err_load();
 					connectionState = 'closed';
 					return;
 				}
@@ -190,7 +192,7 @@
 				markRead(activeRideId);
 			} catch (err) {
 				if ((err as { name?: string })?.name !== 'AbortError') {
-					errorMsg = 'Eroare de conexiune la încărcarea chat-ului.';
+					errorMsg = m.chat_err_network_load();
 					connectionState = 'closed';
 				}
 				return;
@@ -272,7 +274,7 @@
 			es.onerror = () => {
 				if (es && es.readyState === EventSource.CLOSED) {
 					connectionState = 'closed';
-					errorMsg = 'Conexiunea live a fost închisă (sesiune expirată sau acces revocat).';
+					errorMsg = m.chat_err_stream_closed();
 				} else {
 					connectionState = 'reconnecting';
 				}
@@ -306,7 +308,7 @@
 		if (!trimmed || !canSend || sending) return;
 
 		if (trimmed.length > MAX_CHAT_MESSAGE_LENGTH) {
-			errorMsg = `Mesajul nu poate depăși ${MAX_CHAT_MESSAGE_LENGTH} de caractere.`;
+			errorMsg = m.chat_err_too_long({ max: MAX_CHAT_MESSAGE_LENGTH });
 			return;
 		}
 
@@ -345,9 +347,9 @@
 			const data = await res.json().catch(() => ({}));
 
 			if (!res.ok) {
-				messages = messages.filter((m) => m.clientId !== clientId);
+				messages = messages.filter((msg) => msg.clientId !== clientId);
 				draft = trimmed;
-				errorMsg = data.message || 'Mesajul nu a putut fi trimis.';
+				errorMsg = data.message || m.chat_err_send();
 				return;
 			}
 
@@ -355,9 +357,9 @@
 				upsertMessage(data.message as RideChatMessage);
 			}
 		} catch {
-			messages = messages.filter((m) => m.clientId !== clientId);
+			messages = messages.filter((msg) => msg.clientId !== clientId);
 			draft = trimmed;
-			errorMsg = 'Eroare de rețea. Mesajul nu a fost trimis.';
+			errorMsg = m.chat_err_network_send();
 		} finally {
 			sending = false;
 		}
@@ -394,17 +396,15 @@
 								: 'bg-amber-500'}"
 					></span>
 					{connectionState === 'open'
-						? 'Live'
+						? m.chat_live()
 						: connectionState === 'closed'
-							? 'Deconectat'
+							? m.chat_disconnected()
 							: connectionState === 'reconnecting'
-								? 'Reconectare...'
-								: 'Conectare...'}
+								? m.chat_reconnecting()
+								: m.chat_connecting()}
 				</span>
 			</div>
-			<p class="text-[11px] text-slate-500 mt-0.5">
-				Vizibil doar șoferului și pasagerilor cu rezervare activă.
-			</p>
+			<p class="text-[11px] text-slate-500 mt-0.5">{m.chat_visibility_hint()}</p>
 		</div>
 
 		<div class="flex items-center gap-2 shrink-0">
@@ -413,7 +413,7 @@
 					href={`/chat?ride=${encodeURIComponent(rideId)}`}
 					class="text-xs font-medium text-blue-600 hover:text-blue-800 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
 				>
-					Deschide în Chat
+					{m.chat_open_full()}
 				</a>
 			{/if}
 			{#if onClose}
@@ -422,7 +422,7 @@
 					onclick={onClose}
 					class="text-xs text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100 transition-colors"
 				>
-					Închide
+					{m.chat_close()}
 				</button>
 			{/if}
 		</div>
@@ -447,21 +447,19 @@
 		class="{compact ? 'h-64' : 'flex-1 min-h-[20rem]'} overflow-y-auto overscroll-contain p-4 space-y-3"
 	>
 		{#if loading}
-			<p class="text-xs text-slate-400 text-center py-8">Se încarcă mesajele...</p>
+			<p class="text-xs text-slate-400 text-center py-8">{m.chat_loading()}</p>
 		{:else if messages.length === 0}
-			<p class="text-xs text-slate-400 text-center py-8">
-				Nu există încă mesaje. Scrie pentru a stabili detaliile întâlnirii sau bagajele.
-			</p>
+			<p class="text-xs text-slate-400 text-center py-8">{m.chat_empty()}</p>
 		{:else}
 			{#each messages as msg (msg.id)}
 				{@const isOwn = msg.senderId === currentUserId}
 				{@const read = isReadByOther(msg)}
 				<div class="flex flex-col {isOwn ? 'items-end' : 'items-start'}">
 					<div class="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500">
-						<span class="font-medium text-slate-700">{isOwn ? 'Tu' : msg.senderName}</span>
+						<span class="font-medium text-slate-700">{isOwn ? m.chat_you() : msg.senderName}</span>
 						{#if msg.senderRole === 'driver'}
 							<span class="px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">
-								Șofer
+								{m.chat_driver_badge()}
 							</span>
 						{/if}
 						<span class="text-slate-400">{formatTime(msg.createdAt)}</span>
@@ -479,7 +477,7 @@
 
 					{#if isOwn}
 						<span class="text-[10px] text-slate-400 mt-0.5 px-1">
-							{msg._pending ? 'Se trimite...' : read ? 'Citit' : 'Trimis'}
+							{msg._pending ? m.chat_sending() : read ? m.chat_read() : m.chat_sent()}
 						</span>
 					{/if}
 				</div>
@@ -489,16 +487,16 @@
 
 	{#if typingList.length > 0}
 		<div class="px-4 py-1.5 text-[11px] text-slate-500 italic bg-slate-50 border-t border-slate-100 shrink-0">
-			{typingList.join(', ')} {typingList.length === 1 ? 'scrie...' : 'scriu...'}
+			{typingList.length === 1
+				? m.chat_typing_one({ names: typingList.join(', ') })
+				: m.chat_typing_many({ names: typingList.join(', ') })}
 		</div>
 	{/if}
 
 	<!-- Composer -->
 	<form onsubmit={sendMessage} class="p-3 bg-white border-t border-slate-200 shrink-0">
 		{#if !canSend}
-			<p class="text-xs text-slate-500 text-center py-1">
-				Conversația este închisă deoarece cursa nu mai este deschisă.
-			</p>
+			<p class="text-xs text-slate-500 text-center py-1">{m.chat_closed_notice()}</p>
 		{:else}
 			<div class="flex items-end gap-2">
 				<textarea
@@ -508,7 +506,7 @@
 					onkeydown={handleKeydown}
 					rows="1"
 					maxlength={MAX_CHAT_MESSAGE_LENGTH}
-					placeholder="Scrie un mesaj... (Enter pentru trimitere, Shift+Enter linie nouă)"
+					placeholder={m.chat_input_placeholder()}
 					class="flex-1 resize-none rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				></textarea>
 
@@ -517,7 +515,7 @@
 					disabled={sending || !draft.trim()}
 					class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
 				>
-					Trimite
+					{m.chat_send()}
 				</button>
 			</div>
 

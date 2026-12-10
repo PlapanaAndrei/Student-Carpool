@@ -2,6 +2,8 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { startRegistration } from '@simplewebauthn/browser';
+	import * as m from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -14,7 +16,8 @@
 	function formatDateTime(iso: string): string {
 		const d = new Date(iso);
 		if (Number.isNaN(d.getTime())) return '—';
-		return d.toLocaleString('ro-RO', {
+		const loc = getLocale() === 'ro' ? 'ro-RO' : 'en-US';
+		return d.toLocaleString(loc, {
 			day: '2-digit',
 			month: 'short',
 			hour: '2-digit',
@@ -30,7 +33,7 @@
 			const optsRes = await fetch('/api/auth/passkey/register/options', { method: 'POST' });
 			const options = await optsRes.json().catch(() => ({}));
 			if (!optsRes.ok) {
-				feedback = { type: 'error', message: options.message || 'Nu s-au putut genera opțiunile Passkey.' };
+				feedback = { type: 'error', message: options.message || 'Could not generate Passkey options.' };
 				return;
 			}
 
@@ -41,23 +44,23 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					response: attestation,
-					name: passkeyLabel.trim() || 'Dispozitiv curent'
+					name: passkeyLabel.trim() || 'Current device'
 				})
 			});
 			const verifyData = await verifyRes.json().catch(() => ({}));
 			if (!verifyRes.ok) {
-				feedback = { type: 'error', message: verifyData.message || 'Înregistrarea Passkey-ului a eșuat.' };
+				feedback = { type: 'error', message: verifyData.message || 'Passkey registration failed.' };
 				return;
 			}
 
 			passkeyLabel = '';
-			feedback = { type: 'success', message: 'Passkey înregistrat cu succes.' };
+			feedback = { type: 'success', message: 'Passkey registered successfully.' };
 			await invalidateAll();
 		} catch (err) {
 			const msg =
 				(err as Error)?.name === 'NotAllowedError'
-					? 'Înregistrarea Passkey-ului a fost anulată.'
-					: (err as Error)?.message || 'Eroare la înregistrarea Passkey-ului.';
+					? m.auth_passkey_cancelled()
+					: (err as Error)?.message || 'Passkey registration failed.';
 			feedback = { type: 'error', message: msg };
 		} finally {
 			passkeyBusy = false;
@@ -74,11 +77,11 @@
 				body: JSON.stringify({ sessionId })
 			});
 			if (res.ok) {
-				feedback = { type: 'success', message: 'Sesiunea a fost revocată.' };
+				feedback = { type: 'success', message: 'Session revoked.' };
 				await invalidateAll();
 			} else {
 				const body = await res.json().catch(() => ({}));
-				feedback = { type: 'error', message: body.message || 'Nu s-a putut revoca sesiunea.' };
+				feedback = { type: 'error', message: body.message || 'Could not revoke session.' };
 			}
 		} finally {
 			sessionBusy = false;
@@ -95,10 +98,7 @@
 				body: JSON.stringify({ scope: 'others' })
 			});
 			if (res.ok) {
-				feedback = {
-					type: 'success',
-					message: 'Toate celelalte dispozitive au fost deconectate.'
-				};
+				feedback = { type: 'success', message: 'All other devices signed out.' };
 				await invalidateAll();
 			}
 		} finally {
@@ -109,10 +109,24 @@
 
 <div class="max-w-3xl mx-auto space-y-6">
 	<div>
-		<h1 class="text-2xl font-bold text-slate-900">Securitate & Sesiuni</h1>
-		<p class="text-sm text-slate-600 mt-1">
-			Gestionează verificarea adresei universitare, dispozitivele Passkey și sesiunile active.
-		</p>
+		<h1 class="text-2xl font-bold text-slate-900">{m.security_title()}</h1>
+		<p class="text-sm text-slate-600 mt-1">{m.security_subtitle()}</p>
+	</div>
+
+	<!-- Settings navigation tabs -->
+	<div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold text-slate-600 w-fit">
+		<a
+			href="/settings"
+			class="px-3.5 py-1.5 rounded-md hover:text-slate-900 transition-colors"
+		>
+			{m.settings_tab_personal()}
+		</a>
+		<a
+			href="/settings/security"
+			class="px-3.5 py-1.5 rounded-md bg-white text-slate-900 shadow-sm"
+		>
+			{m.settings_tab_security()}
+		</a>
 	</div>
 
 	{#if feedback}
@@ -129,37 +143,35 @@
 	<section class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
 			<div>
-				<h2 class="text-sm font-bold text-slate-900">Adresă instituțională</h2>
+				<h2 class="text-sm font-bold text-slate-900">{m.security_email_title()}</h2>
 				<p class="text-xs text-slate-500 mt-0.5">{data.user.email}</p>
 			</div>
 
 			{#if data.user.emailVerifiedAt}
 				<span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 w-fit">
-					Verificată
+					{m.security_verified()}
 				</span>
 			{:else}
 				<div class="flex items-center gap-3">
 					<span class="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-						Neverificată
+						{m.security_unverified()}
 					</span>
 					<a
 						href="/verify-email"
 						class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
 					>
-						Verifică acum
+						{m.security_verify_now()}
 					</a>
 				</div>
 			{/if}
 		</div>
 	</section>
 
-	<!-- Passkeys (WebAuthn) -->
+	<!-- Passkeys -->
 	<section class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-4">
 		<div>
-			<h2 class="text-sm font-bold text-slate-900">Passkeys (Autentificare fără parolă)</h2>
-			<p class="text-xs text-slate-500 mt-0.5">
-				Autentifică-te rapid cu amprentă, Face ID, Windows Hello sau cheie hardware FIDO2.
-			</p>
+			<h2 class="text-sm font-bold text-slate-900">{m.security_passkeys_title()}</h2>
+			<p class="text-xs text-slate-500 mt-0.5">{m.security_passkeys_subtitle()}</p>
 		</div>
 
 		<div class="flex flex-col sm:flex-row gap-2">
@@ -167,7 +179,7 @@
 				type="text"
 				bind:value={passkeyLabel}
 				maxlength="60"
-				placeholder="Nume dispozitiv (ex: Laptop personal)"
+				placeholder={m.security_passkey_placeholder()}
 				class="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 			/>
 			<button
@@ -176,12 +188,12 @@
 				onclick={registerPasskey}
 				class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 shrink-0"
 			>
-				{passkeyBusy ? 'Se înregistrează...' : 'Adaugă Passkey'}
+				{passkeyBusy ? m.security_passkey_adding() : m.security_passkey_add()}
 			</button>
 		</div>
 
 		{#if data.passkeys.length === 0}
-			<p class="text-xs text-slate-400 italic">Nu ai încă niciun Passkey configurat.</p>
+			<p class="text-xs text-slate-400 italic">{m.security_passkey_empty()}</p>
 		{:else}
 			<div class="divide-y divide-slate-100 border border-slate-200 rounded-lg">
 				{#each data.passkeys as pk (pk.id)}
@@ -189,9 +201,9 @@
 						<div>
 							<p class="font-semibold text-slate-900">{pk.name}</p>
 							<p class="text-[11px] text-slate-500">
-								Adăugat: {formatDateTime(pk.createdAt)}
+								{m.security_passkey_added({ date: formatDateTime(pk.createdAt) })}
 								{#if pk.lastUsedAt}
-									• Ultima utilizare: {formatDateTime(pk.lastUsedAt)}
+									• {m.security_passkey_last_used({ date: formatDateTime(pk.lastUsedAt) })}
 								{/if}
 							</p>
 						</div>
@@ -201,7 +213,7 @@
 								type="submit"
 								class="px-2.5 py-1 rounded-md text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors"
 							>
-								Șterge
+								{m.security_delete()}
 							</button>
 						</form>
 					</div>
@@ -214,10 +226,10 @@
 	<section class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-4">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 			<div>
-				<h2 class="text-sm font-bold text-slate-900">Sesiuni active ({data.sessions.length})</h2>
-				<p class="text-xs text-slate-500 mt-0.5">
-					Dispozitivele conectate în acest moment la contul tău.
-				</p>
+				<h2 class="text-sm font-bold text-slate-900">
+					{m.security_sessions_title({ count: data.sessions.length })}
+				</h2>
+				<p class="text-xs text-slate-500 mt-0.5">{m.security_sessions_subtitle()}</p>
 			</div>
 
 			{#if data.sessions.length > 1}
@@ -227,7 +239,7 @@
 					onclick={revokeOtherSessions}
 					class="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors disabled:opacity-50 w-fit"
 				>
-					Deconectează celelalte dispozitive
+					{m.security_revoke_others()}
 				</button>
 			{/if}
 		</div>
@@ -240,12 +252,12 @@
 							<p class="font-semibold text-slate-900 truncate">{sess.userAgent}</p>
 							{#if sess.isCurrent}
 								<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-									Sesiunea curentă
+									{m.security_current_session()}
 								</span>
 							{/if}
 						</div>
 						<p class="text-[11px] text-slate-500 mt-0.5">
-							IP: {sess.ipAddress} • Activ: {formatDateTime(sess.lastUsedAt)}
+							{m.security_session_meta({ ip: sess.ipAddress, date: formatDateTime(sess.lastUsedAt) })}
 						</p>
 					</div>
 
@@ -256,7 +268,7 @@
 							onclick={() => revokeSession(sess.id)}
 							class="px-2.5 py-1 rounded-md text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors disabled:opacity-50 shrink-0 w-fit"
 						>
-							Revocă
+							{m.security_revoke()}
 						</button>
 					{/if}
 				</div>
