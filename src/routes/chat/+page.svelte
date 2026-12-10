@@ -1,0 +1,238 @@
+<script lang="ts">
+	import RideChat from '$lib/components/RideChat.svelte';
+	import type { ChatTypingEvent } from '$lib/domain/chat';
+	import type { ConversationSummary } from '$lib/server/chat/conversations';
+	import type { PageData } from './$types';
+
+	let { data }: { data: PageData } = $props();
+
+	let conversations = $state<ConversationSummary[]>([]);
+	let selectedRideId = $state<string | null>(null);
+	let typingByRide = $state<Record<string, string>>({});
+	let mobileShowThread = $state(false);
+
+	$effect(() => {
+		conversations = data.conversations;
+		if (!selectedRideId || !data.conversations.some((c) => c.rideId === selectedRideId)) {
+			selectedRideId = data.initialRideId;
+		}
+	});
+
+	let selectedConversation = $derived(
+		conversations.find((c) => c.rideId === selectedRideId) ?? null
+	);
+
+	function formatShortTime(iso: string): string {
+		const date = new Date(iso);
+		if (Number.isNaN(date.getTime())) return '';
+		return date.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+	}
+
+	function selectConversation(rideId: string) {
+		selectedRideId = rideId;
+		mobileShowThread = true;
+	}
+
+	// Keep inbox list live via user-level SSE
+	$effect(() => {
+		const userId = data.currentUser?.id;
+		if (!userId) return;
+
+		const ac = new AbortController();
+		const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+		const refreshInbox = async () => {
+			try {
+				const res = await fetch('/api/chat/conversations', { signal: ac.signal });
+				if (!res.ok) return;
+				const payload = await res.json().catch(() => null);
+				if (payload && Array.isArray(payload.conversations)) {
+					conversations = payload.conversations;
+				}
+			} catch {
+				// Ignore abort/network errors
+			}
+		};
+
+		const es = new EventSource('/api/chat/stream');
+
+		es.addEventListener('message', () => {
+			refreshInbox();
+		});
+
+		es.addEventListener('read', () => {
+			refreshInbox();
+		});
+
+		es.addEventListener('booking_updated', () => {
+			refreshInbox();
+		});
+
+		es.addEventListener('typing', (event) => {
+			try {
+				const evt = JSON.parse((event as MessageEvent).data) as ChatTypingEvent;
+				if (evt.userId === userId) return;
+
+				const prev = timers.get(evt.rideId);
+				if (prev) clearTimeout(prev);
+
+				if (!evt.isTyping) {
+					const next = { ...typingByRide };
+					delete next[evt.rideId];
+					typingByRide = next;
+					return;
+				}
+
+				typingByRide = { ...typingByRide, [evt.rideId]: evt.userName };
+				timers.set(
+					evt.rideId,
+					setTimeout(() => {
+						const next = { ...typingByRide };
+						delete next[evt.rideId];
+						typingByRide = next;
+						timers.delete(evt.rideId);
+					}, 4000)
+				);
+			} catch {
+				// Ignore malformed payloads
+			}
+		});
+
+		return () => {
+			ac.abort();
+			es.close();
+			for (const t of timers.values()) clearTimeout(t);
+		};
+	});
+</script>
+
+{#if !data.currentUser}
+	<div class="bg-white rounded-xl border border-slate-200 p-10 text-center max-w-lg mx-auto">
+		<h1 class="text-lg font-bold text-slate-900">Conectează-te pentru a accesa mesajele</h1>
+		<p class="text-xs text-slate-500 mt-2">
+			Folosește butonul <strong>Conectare</strong> din bara de sus pentru a vedea conversațiile curselor tale.
+		</p>
+		<a
+			href="/"
+			class="inline-block mt-5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+		>
+			Înapoi la curse
+		</a>
+	</div>
+{:else if conversations.length === 0}
+	<div class="bg-white rounded-xl border border-slate-200 p-10 text-center max-w-lg mx-auto">
+		<h1 class="text-lg font-bold text-slate-900">Nu ai încă nicio conversație activă</h1>
+		<p class="text-xs text-slate-500 mt-2">
+			Rezervă un loc la o cursă pentru a putea discuta în timp real cu șoferul și ceilalți pasageri.
+		</p>
+		<a
+			href="/"
+			class="inline-block mt-5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+		>
+			Explorează cursele disponibile
+		</a>
+	</div>
+{:else}
+	<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[34rem]">
+		<!-- Left pane: conversations list -->
+		<aside
+			class="md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col {mobileShowThread ? 'hidden md:flex' : 'flex'}"
+		>
+			<div class="px-4 py-3.5 border-b border-slate-200 bg-slate-50/70">
+				<h1 class="text-sm font-bold text-slate-900">Conversații ({conversations.length})</h1>
+				<p class="text-[11px] text-slate-500 mt-0.5">Mesaje în timp real cu șoferii și pasagerii</p>
+			</div>
+
+			<div class="divide-y divide-slate-100 overflow-y-auto flex-1">
+				{#each conversations as conv (conv.rideId)}
+					{@const isSelected = conv.rideId === selectedRideId}
+					{@const typingName = typingByRide[conv.rideId]}
+					<button
+						type="button"
+						onclick={() => selectConversation(conv.rideId)}
+						class="w-full text-left px-4 py-3.5 transition-colors hover:bg-slate-50 {isSelected
+							? 'bg-blue-50/60 border-l-2 border-l-blue-600'
+							: 'border-l-2 border-l-transparent'}"
+					>
+						<div class="flex items-start justify-between gap-2">
+							<p class="text-xs font-bold text-slate-900 truncate">
+								{conv.origin} → {conv.destination}
+							</p>
+							{#if conv.lastMessage}
+								<span class="text-[10px] text-slate-400 shrink-0">
+									{formatShortTime(conv.lastMessage.createdAt)}
+								</span>
+							{/if}
+						</div>
+
+						<div class="flex items-center gap-1.5 mt-1">
+							<span
+								class="text-[10px] font-semibold px-1.5 py-0.5 rounded border {conv.role === 'driver'
+									? 'bg-blue-50 text-blue-700 border-blue-200'
+									: 'bg-slate-100 text-slate-600 border-slate-200'}"
+							>
+								{conv.role === 'driver' ? 'Șofer' : 'Pasager'}
+							</span>
+							<span class="text-[11px] text-slate-500 truncate">
+								{conv.participantCount} {conv.participantCount === 1 ? 'participant' : 'participanți'}
+							</span>
+						</div>
+
+						<div class="flex items-center justify-between gap-2 mt-1.5">
+							{#if typingName}
+								<p class="text-[11px] text-blue-600 italic truncate">{typingName} scrie...</p>
+							{:else if conv.lastMessage}
+								<p class="text-[11px] text-slate-500 truncate">
+									<span class="font-medium text-slate-700">
+										{conv.lastMessage.senderId === data.currentUser.id ? 'Tu' : conv.lastMessage.senderName}:
+									</span>
+									{conv.lastMessage.content}
+								</p>
+							{:else}
+								<p class="text-[11px] text-slate-400 italic truncate">Niciun mesaj încă</p>
+							{/if}
+
+							{#if conv.unreadCount > 0}
+								<span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0">
+									{conv.unreadCount}
+								</span>
+							{/if}
+						</div>
+					</button>
+				{/each}
+			</div>
+		</aside>
+
+		<!-- Right pane: active conversation -->
+		<section
+			class="md:col-span-8 flex flex-col {mobileShowThread ? 'flex' : 'hidden md:flex'}"
+		>
+			{#if selectedConversation}
+				<div class="md:hidden px-4 py-2 border-b border-slate-200 bg-white">
+					<button
+						type="button"
+						onclick={() => (mobileShowThread = false)}
+						class="text-xs font-semibold text-blue-600"
+					>
+						← Înapoi la conversații
+					</button>
+				</div>
+
+				<div class="flex-1 flex flex-col">
+					<RideChat
+						rideId={selectedConversation.rideId}
+						rideTitle={`${selectedConversation.origin} → ${selectedConversation.destination}`}
+						currentUserId={data.currentUser.id}
+						currentUserName={data.currentUser.name}
+						role={selectedConversation.role}
+						compact={false}
+					/>
+				</div>
+			{:else}
+				<div class="flex-1 flex items-center justify-center p-8 text-xs text-slate-400">
+					Selectează o conversație din stânga pentru a vedea mesajele.
+				</div>
+			{/if}
+		</section>
+	</div>
+{/if}
