@@ -188,6 +188,17 @@
 								{/if}
 							</div>
 
+							<div class="py-1 border-b border-slate-100">
+								<a
+									href="/settings/security"
+									role="menuitem"
+									onclick={() => (menuOpen = false)}
+									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors"
+								>
+									Securitate & Sesiuni
+								</a>
+							</div>
+
 							<div class="pt-1">
 								<button
 									type="button"

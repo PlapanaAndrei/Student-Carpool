@@ -3,9 +3,11 @@ import { eq } from 'drizzle-orm';
 import { validateRegistrationInput } from '$lib/domain/auth';
 import { DomainError } from '$lib/domain/types';
 import { resolveUniversityByEmail } from '$lib/domain/university';
-import { createSession, hashPassword } from '$lib/server/auth';
+import { createSession, hashPassword, issueAuthToken } from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
+import { sendVerificationEmail } from '$lib/server/mailer';
+import { consumeRateLimit } from '$lib/server/rateLimit';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -16,7 +18,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies }) => {
+	default: async ({ request, cookies, url, getClientAddress }) => {
+		const ip = getClientAddress();
+		const rl = consumeRateLimit(`register:ip:${ip}`, 10, 15 * 60 * 1000);
+		if (!rl.allowed) {
+			return fail(429, {
+				error: `Prea multe încercări de înregistrare. Încearcă din nou în ${rl.retryAfterSeconds}s.`,
+				code: 'RATE_LIMITED',
+				values: { name: '', email: '', faculty: '' }
+			});
+		}
+
 		const formData = await request.formData();
 		const name = formData.get('name');
 		const email = formData.get('email');
@@ -76,8 +88,15 @@ export const actions: Actions = {
 			})
 			.returning({ id: appUser.id });
 
-		await createSession(created.id, cookies);
+		await createSession(created.id, cookies, {
+			userAgent: request.headers.get('user-agent') ?? '',
+			ipAddress: ip
+		});
 
-		throw redirect(303, '/');
+		const verifyToken = await issueAuthToken(created.id, 'verify_email', 30 * 60 * 1000);
+		const verifyUrl = `${url.origin}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+		await sendVerificationEmail(validated.email, validated.name, verifyUrl);
+
+		throw redirect(303, '/verify-email');
 	}
 };

@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { evaluatePasswordStrength } from '$lib/domain/auth';
 	import { resolveUniversityByEmail } from '$lib/domain/university';
 	import type { ActionData } from './$types';
 
 	let { form }: { form: ActionData } = $props();
 
 	let emailInput = $state('');
+	let passwordInput = $state('');
+	let showPassword = $state(false);
 	let submitting = $state(false);
 
 	$effect(() => {
@@ -15,6 +18,7 @@
 	});
 
 	let detectedUniversity = $derived(resolveUniversityByEmail(emailInput));
+	let strength = $derived(evaluatePasswordStrength(passwordInput));
 </script>
 
 <div class="max-w-md mx-auto py-6">
@@ -99,19 +103,49 @@
 			</div>
 
 			<div>
-				<label for="password" class="block text-xs font-semibold text-slate-700 mb-1.5">
-					Parolă
-				</label>
+				<div class="flex items-center justify-between mb-1.5">
+					<label for="password" class="block text-xs font-semibold text-slate-700">
+						Parolă
+					</label>
+					<button
+						type="button"
+						onclick={() => (showPassword = !showPassword)}
+						class="text-[11px] font-medium text-blue-600 hover:text-blue-700"
+					>
+						{showPassword ? 'Ascunde' : 'Arată'}
+					</button>
+				</div>
 				<input
 					id="password"
 					name="password"
-					type="password"
+					type={showPassword ? 'text' : 'password'}
 					required
 					minlength="8"
 					autocomplete="new-password"
+					bind:value={passwordInput}
 					placeholder="Minim 8 caractere, o literă și o cifră"
 					class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
+				{#if passwordInput.length > 0}
+					<div class="mt-2 space-y-1">
+						<div class="grid grid-cols-4 gap-1">
+							{#each [1, 2, 3, 4] as level}
+								<div
+									class="h-1 rounded-full transition-colors {strength.score >= level
+										? strength.score <= 1
+											? 'bg-rose-500'
+											: strength.score === 2
+												? 'bg-amber-500'
+												: 'bg-emerald-500'
+										: 'bg-slate-200'}"
+								></div>
+							{/each}
+						</div>
+						<p class="text-[11px] text-slate-500">
+							Putere parolă: <span class="font-semibold">{strength.label}</span>
+						</p>
+					</div>
+				{/if}
 			</div>
 
 			<div>
@@ -121,7 +155,7 @@
 				<input
 					id="confirmPassword"
 					name="confirmPassword"
-					type="password"
+					type={showPassword ? 'text' : 'password'}
 					required
 					minlength="8"
 					autocomplete="new-password"
