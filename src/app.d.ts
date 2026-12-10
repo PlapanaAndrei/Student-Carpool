@@ -5,7 +5,8 @@ declare global {
 				id: string;
 				email: string;
 				name: string;
-				role?: string;
+				universityShortName?: string;
+				universityName?: string;
 			};
 		}
 	}
