@@ -1,93 +1,22 @@
-import type { BookingRecord } from './schema.carpool';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import { building } from '$app/environment';
+import { env } from '$env/dynamic/private';
+import * as schema from './schema.carpool';
 
-// In-memory bookings store shared across the server instance
-export const bookingsStore: BookingRecord[] = [];
+const databaseUrl = env.DATABASE_URL;
 
-function extractConditions(sqlObj: any): Array<{ col: string; val: any }> {
-	const result: Array<{ col: string; val: any }> = [];
-	if (!sqlObj || !sqlObj.queryChunks) return result;
-
-	const chunks = sqlObj.queryChunks;
-	for (let i = 0; i < chunks.length; i++) {
-		const chunk = chunks[i];
-		if (chunk && chunk.name && chunks[i + 2] && chunks[i + 2].value !== undefined) {
-			result.push({ col: chunk.name, val: chunks[i + 2].value });
-		} else if (chunk && chunk.queryChunks) {
-			result.push(...extractConditions(chunk));
-		}
-	}
-	return result;
+if (!databaseUrl && !building) {
+	throw new Error('DATABASE_URL is not set. Copy .env.example to .env and start PostgreSQL.');
 }
 
-function matchesCondition(record: BookingRecord, condition: any): boolean {
-	if (!condition) return true;
+const DB_CLIENT_KEY = Symbol.for('studentcarpool.pgClient');
+const g = globalThis as Record<symbol, unknown>;
 
-	const conds = extractConditions(condition);
-	if (conds.length === 0) return true;
+const client: ReturnType<typeof postgres> =
+	(g[DB_CLIENT_KEY] as ReturnType<typeof postgres> | undefined) ??
+	((g[DB_CLIENT_KEY] = postgres(
+		databaseUrl ?? 'postgresql://postgres:postgres@localhost:5432/student_carpool'
+	)) as ReturnType<typeof postgres>);
 
-	for (const { col, val } of conds) {
-		let key: string = col;
-		if (col === 'ride_id') key = 'rideId';
-		if (col === 'passenger_id') key = 'passengerId';
-		if ((record as any)[key] !== val) return false;
-	}
-
-	return true;
-}
-
-export const db = {
-	select() {
-		return {
-			from(_table: any) {
-				return {
-					where(condition: any) {
-						const results = bookingsStore.filter((r) => matchesCondition(r, condition));
-						return Promise.resolve(results);
-					}
-				};
-			}
-		};
-	},
-
-	insert(_table: any) {
-		return {
-			values(valuesObj: Partial<BookingRecord>) {
-				const newRecord: BookingRecord = {
-					id: valuesObj.id || `bkg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-					rideId: valuesObj.rideId || '',
-					passengerId: valuesObj.passengerId || '',
-					status: valuesObj.status || 'pending',
-					createdAt: valuesObj.createdAt || new Date()
-				};
-				bookingsStore.push(newRecord);
-
-				return {
-					returning() {
-						return Promise.resolve([newRecord]);
-					}
-				};
-			}
-		};
-	},
-
-	update(_table: any) {
-		return {
-			set(updates: Partial<BookingRecord>) {
-				return {
-					where(condition: any) {
-						const matching = bookingsStore.filter((r) => matchesCondition(r, condition));
-						matching.forEach((r) => {
-							Object.assign(r, updates);
-						});
-
-						return {
-							returning() {
-								return Promise.resolve(matching);
-							}
-						};
-					}
-				};
-			}
-		};
-	}
-};
+export const db = drizzle(client, { schema });
