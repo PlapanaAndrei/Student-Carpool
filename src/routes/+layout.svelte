@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import { invalidateAll } from '$app/navigation';
+	import { fly } from 'svelte/transition';
 	import { page } from '$app/state';
 	import { theme } from '$lib/client/theme.svelte';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
@@ -223,6 +224,7 @@
 					{#if menuOpen}
 						<div
 							role="menu"
+							transition:fly={{ y: -6, duration: 150 }}
 							class="absolute right-0 mt-2 w-64 rounded-xl bg-white border border-slate-200 dark:bg-neutral-950 dark:border-neutral-800 shadow-lg py-1.5 z-40"
 						>
 							<div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-neutral-800">

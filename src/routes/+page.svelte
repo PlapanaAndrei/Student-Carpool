@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { fade } from 'svelte/transition';
+	import Modal from '$lib/components/Modal.svelte';
 	import RideChat from '$lib/components/RideChat.svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -13,13 +15,28 @@
 	let searchQuery = $state('');
 	let feedback = $state<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 	let isProcessing = $state(false);
+	let showPublishForm = $state(false);
+	let publishing = $state(false);
+	let publishError = $state<string | null>(null);
+
+	function defaultDepartureLocal(): string {
+		const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
+		d.setMinutes(0, 0, 0);
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	}
+
+	let rideOrigin = $state('');
+	let rideDestination = $state('');
+	let rideMeetingPoint = $state('');
+	let rideDeparture = $state(defaultDepartureLocal());
+	let rideSeats = $state(3);
+	let ridePrice = $state(10);
+	let rideCarModel = $state('');
+	let rideCarColor = $state('');
 
 	let activeUniversities = $derived(
 		data.universities.filter((u) => data.rides.some((r) => r.driverUniversityId === u.id))
-	);
-
-	let hasDriverRides = $derived(
-		Boolean(data.currentUser && data.rides.some((r) => r.driverId === data.currentUser?.id))
 	);
 
 	// Reset ephemeral UI state when account changes or logs out
@@ -29,8 +46,7 @@
 		feedback = null;
 		if (!uid) {
 			activeTab = 'all';
-		} else if (activeTab === 'my-rides' && !hasDriverRides) {
-			activeTab = 'all';
+			showPublishForm = false;
 		}
 	});
 
@@ -178,14 +194,75 @@
 			isProcessing = false;
 		}
 	}
+
+	async function handlePublishRide(e: SubmitEvent) {
+		e.preventDefault();
+		if (publishing) return;
+		publishing = true;
+		publishError = null;
+		feedback = null;
+
+		try {
+			const res = await fetch('/api/rides', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					origin: rideOrigin,
+					destination: rideDestination,
+					meetingPoint: rideMeetingPoint,
+					departureAt: new Date(rideDeparture).toISOString(),
+					totalSeats: Number(rideSeats),
+					pricePerSeat: Number(ridePrice),
+					carModel: rideCarModel,
+					carColor: rideCarColor
+				})
+			});
+			const body = await res.json().catch(() => ({}));
+			if (res.ok) {
+				showPublishForm = false;
+				rideOrigin = '';
+				rideDestination = '';
+				rideMeetingPoint = '';
+				rideDeparture = defaultDepartureLocal();
+				rideSeats = 3;
+				ridePrice = 10;
+				rideCarModel = '';
+				rideCarColor = '';
+				activeTab = 'my-rides';
+				feedback = { type: 'success', message: m.rides_msg_published() };
+				await invalidateAll();
+			} else {
+				publishError = body.message || m.rides_err_publish_generic();
+			}
+		} catch (err: any) {
+			publishError = m.rides_err_network({ message: err.message });
+		} finally {
+			publishing = false;
+		}
+	}
 </script>
 
 <div class="space-y-6">
 	<!-- Page Header -->
 	<div class="bg-white dark:bg-neutral-950 p-6 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm">
-		<div class="max-w-3xl">
-			<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.rides_title()}</h1>
-			<p class="text-sm text-slate-600 dark:text-neutral-400 mt-1.5 leading-relaxed">{m.rides_subtitle()}</p>
+		<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+			<div class="max-w-3xl">
+				<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.rides_title()}</h1>
+				<p class="text-sm text-slate-600 dark:text-neutral-400 mt-1.5 leading-relaxed">{m.rides_subtitle()}</p>
+			</div>
+
+			{#if data.currentUser}
+				<button
+					type="button"
+					onclick={() => {
+						publishError = null;
+						showPublishForm = true;
+					}}
+					class="shrink-0 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+				>
+					+ {m.rides_publish_btn()}
+				</button>
+			{/if}
 		</div>
 
 		<!-- University Hub Selector & Search Bar -->
@@ -244,22 +321,184 @@
 					>
 						{m.rides_tab_my_bookings()}
 					</button>
-					{#if hasDriverRides}
-						<button
-							onclick={() => (activeTab = 'my-rides')}
-							class="px-3 py-1.5 rounded-md transition-all {activeTab === 'my-rides' ? 'bg-white dark:bg-neutral-950 text-blue-700 dark:text-blue-400 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
-						>
-							{m.rides_tab_my_rides()}
-						</button>
-					{/if}
+					<button
+						onclick={() => (activeTab = 'my-rides')}
+						class="px-3 py-1.5 rounded-md transition-all {activeTab === 'my-rides' ? 'bg-white dark:bg-neutral-950 text-blue-700 dark:text-blue-400 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
+					>
+						{m.rides_tab_my_rides()}
+					</button>
 				{/if}
 			</div>
 		</div>
 	</div>
 
+	<!-- Publish Ride Modal -->
+	{#if data.currentUser}
+		<Modal
+			bind:open={showPublishForm}
+			title={m.rides_publish_title()}
+			subtitle={m.rides_publish_subtitle()}
+			size="lg"
+			onclose={() => (publishError = null)}
+		>
+			{#if publishError}
+				<div class="mb-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+					{publishError}
+				</div>
+			{/if}
+
+			<form onsubmit={handlePublishRide} class="space-y-4">
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					<div>
+						<label for="ride-origin" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_origin()}
+						</label>
+						<!-- svelte-ignore a11y_autofocus -->
+						<input
+							id="ride-origin"
+							type="text"
+							required
+							autofocus
+							minlength="2"
+							maxlength="120"
+							bind:value={rideOrigin}
+							placeholder={m.rides_publish_origin_placeholder()}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+
+					<div>
+						<label for="ride-destination" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_destination()}
+						</label>
+						<input
+							id="ride-destination"
+							type="text"
+							required
+							minlength="2"
+							maxlength="120"
+							bind:value={rideDestination}
+							placeholder={m.rides_publish_destination_placeholder()}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+				</div>
+
+				<div>
+					<label for="ride-meeting" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+						{m.rides_publish_meeting()}
+					</label>
+					<input
+						id="ride-meeting"
+						type="text"
+						required
+						minlength="2"
+						maxlength="160"
+						bind:value={rideMeetingPoint}
+						placeholder={m.rides_publish_meeting_placeholder()}
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					/>
+				</div>
+
+				<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+					<div>
+						<label for="ride-departure" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_departure()}
+						</label>
+						<input
+							id="ride-departure"
+							type="datetime-local"
+							required
+							bind:value={rideDeparture}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+
+					<div>
+						<label for="ride-seats" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_seats()}
+						</label>
+						<input
+							id="ride-seats"
+							type="number"
+							required
+							min="1"
+							max="8"
+							bind:value={rideSeats}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+
+					<div>
+						<label for="ride-price" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_price()}
+						</label>
+						<input
+							id="ride-price"
+							type="number"
+							required
+							min="0"
+							max="500"
+							bind:value={ridePrice}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+				</div>
+
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					<div>
+						<label for="ride-car-model" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_car_model()}
+						</label>
+						<input
+							id="ride-car-model"
+							type="text"
+							maxlength="80"
+							bind:value={rideCarModel}
+							placeholder={m.rides_publish_car_model_placeholder()}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+
+					<div>
+						<label for="ride-car-color" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.rides_publish_car_color()}
+						</label>
+						<input
+							id="ride-car-color"
+							type="text"
+							maxlength="40"
+							bind:value={rideCarColor}
+							placeholder={m.rides_publish_car_color_placeholder()}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						/>
+					</div>
+				</div>
+
+				<div class="flex items-center justify-end gap-2 pt-2">
+					<button
+						type="button"
+						onclick={() => (showPublishForm = false)}
+						class="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+					>
+						{m.rides_publish_cancel()}
+					</button>
+					<button
+						type="submit"
+						disabled={publishing}
+						class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors disabled:opacity-50"
+					>
+						{publishing ? m.rides_publish_busy() : m.rides_publish_submit()}
+					</button>
+				</div>
+			</form>
+		</Modal>
+	{/if}
+
 	<!-- System feedback message -->
 	{#if feedback}
 		<div
+			transition:fade={{ duration: 150 }}
 			class="p-4 rounded-lg text-sm font-medium border {feedback.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : feedback.type === 'error' ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800' : 'bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800'}"
 		>
 			{feedback.message}
@@ -269,8 +508,19 @@
 	<!-- Ride Listings -->
 	<div class="space-y-4">
 		{#if displayedRides.length === 0}
-			<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-12 text-center text-slate-500 dark:text-neutral-400 text-sm">
-				{m.rides_empty()}
+			<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-12 text-center space-y-3">
+				<p class="text-slate-500 dark:text-neutral-400 text-sm">
+					{activeTab === 'my-rides' ? m.rides_empty_driver() : m.rides_empty()}
+				</p>
+				{#if activeTab === 'my-rides' && data.currentUser}
+					<button
+						type="button"
+						onclick={() => (showPublishForm = true)}
+						class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+					>
+						+ {m.rides_publish_btn()}
+					</button>
+				{/if}
 			</div>
 		{:else}
 			{#each displayedRides as ride (ride.id)}
@@ -282,7 +532,7 @@
 					: undefined}
 				{@const pendingRequests = ride.bookings.filter((b) => b.status === 'pending')}
 
-				<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden hover:border-slate-300 dark:hover:border-neutral-700 transition-colors">
+				<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden hover:border-slate-300 dark:hover:border-neutral-700 hover:shadow-md transition-all duration-150">
 					<div class="p-5 sm:p-6">
 						<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
 							<div class="space-y-1">

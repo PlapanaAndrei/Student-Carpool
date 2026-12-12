@@ -11,6 +11,66 @@
 	}
 }
 
+dialog:modal {
+	overscroll-behavior: contain;
+}
+
+dialog {
+	opacity: 0;
+	transition-property: opacity, transform, display, overlay;
+	transition-duration: 0.2s;
+	transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	transition-behavior: allow-discrete;
+
+	@media (prefers-reduced-motion: no-preference) {
+		transform: scale(0.96) translateY(6px);
+	}
+}
+
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
+	background-color: rgb(0 0 0 / 0);
+	backdrop-filter: blur(0px);
+	transition-property: background-color, backdrop-filter, display, overlay;
+	transition-duration: 0.2s;
+	transition-timing-function: ease-out;
+	transition-behavior: allow-discrete;
+}
+
+dialog[open]:where(:not([data-closing])) {
+	opacity: 1;
+
+	@starting-style {
+		opacity: 0;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		transform: scale(1) translateY(0);
+
+		@starting-style {
+			transform: scale(0.96) translateY(6px);
+		}
+	}
+
+	&::backdrop {
+		background-color: rgb(0 0 0 / 0.6);
+		backdrop-filter: blur(2px);
+
+		@starting-style {
+			background-color: rgb(0 0 0 / 0);
+			backdrop-filter: blur(0px);
+		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	dialog,
+	dialog::backdrop {
+		transition-duration: 0.1s;
+	}
+}
+
 @media print {
 	html,
 	body {

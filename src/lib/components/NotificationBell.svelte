@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
+	import { fly } from 'svelte/transition';
 	import type { NotificationItem } from '$lib/domain/notifications';
 	import {
 		formatNotificationContent,
@@ -285,6 +286,7 @@
 	{#if open}
 		<div
 			role="menu"
+			transition:fly={{ y: -6, duration: 150 }}
 			class="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-lg z-40 overflow-hidden"
 		>
 			<div class="px-4 py-3 border-b border-slate-100 dark:border-neutral-800 flex items-center justify-between gap-2">
@@ -391,7 +393,10 @@
 	<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none">
 		{#each toasts as toast (toast.key)}
 			{@const content = formatNotificationContent(toast.item)}
-			<div class="pointer-events-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-lg p-3.5 flex items-start gap-3">
+			<div
+				transition:fly={{ y: 12, duration: 180 }}
+				class="pointer-events-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-lg p-3.5 flex items-start gap-3"
+			>
 				<span class="mt-1 h-2 w-2 rounded-full shrink-0 {typeDotClass(toast.item.type)}"></span>
 				<button
 					type="button"
