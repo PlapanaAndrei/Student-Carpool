@@ -4,7 +4,7 @@ import { booking } from '$lib/server/db/schema.carpool';
 import { cancelBooking } from '$lib/domain/booking';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
-import { rideChatBroker } from '$lib/server/chat/broker';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import { notifyBookingCancelled } from '$lib/server/notifications/triggers';
 import { eq, and } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
@@ -38,8 +38,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		throw error(404, 'Booking not found');
 	}
 
-	rideChatBroker.disconnectUserFromRide(params.id, locals.user.id);
-	rideChatBroker.publishBookingUpdated(
+	realtimeHub.disconnectUserFromRide(params.id, locals.user.id);
+	realtimeHub.publishBookingUpdated(
 		{
 			rideId: params.id,
 			bookingId: updated.id,

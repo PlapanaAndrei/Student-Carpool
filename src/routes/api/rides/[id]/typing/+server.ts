@@ -2,7 +2,7 @@ import { json, error } from '@sveltejs/kit';
 import { assertCanSendRideMessage, getRideChatParticipantIds } from '$lib/domain/chat';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
-import { rideChatBroker } from '$lib/server/chat/broker';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, request, locals }) => {
@@ -31,7 +31,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 			: true;
 
 	const participants = getRideChatParticipantIds(ride);
-	rideChatBroker.publishTyping(
+	realtimeHub.publishTyping(
 		params.id,
 		{
 			rideId: params.id,

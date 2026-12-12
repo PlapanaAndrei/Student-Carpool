@@ -374,5 +374,19 @@
 	"rides_publish_cancel": "Anulează",
 	"rides_msg_published": "Cursa ta a fost publicată.",
 	"rides_err_publish_generic": "Nu am putut publica cursa.",
-	"rides_empty_driver": "Nu ai publicat nicio cursă încă."
+	"rides_empty_driver": "Nu ai publicat nicio cursă încă.",
+
+	"chat_today": "Astăzi",
+	"chat_yesterday": "Ieri",
+	"chat_failed": "Trimitere eșuată",
+	"chat_retry": "Reîncearcă",
+	"chat_scroll_bottom": "Mergi la ultimele",
+	"chat_new_messages_pill": "{count} noi",
+	"chat_search_placeholder": "Caută conversații...",
+	"chat_filter_all": "Toate",
+	"chat_filter_unread": "Necitite",
+	"chat_filter_driver": "Șofer",
+	"chat_filter_passenger": "Pasager",
+	"chat_no_matches": "Nicio conversație nu corespunde filtrului.",
+	"chat_online": "Online"
 }

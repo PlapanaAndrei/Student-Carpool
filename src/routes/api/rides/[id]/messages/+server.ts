@@ -14,7 +14,7 @@ import {
 	listRideMessages,
 	saveRideMessage
 } from '$lib/server/chat/repository';
-import { rideChatBroker } from '$lib/server/chat/broker';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import { notifyChatMessage } from '$lib/server/notifications/triggers';
 import type { RequestHandler } from './$types';
 
@@ -103,16 +103,26 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 	});
 
 	const participants = getRideChatParticipantIds(ride);
-	rideChatBroker.publishMessage(params.id, saved, participants);
+	realtimeHub.publishMessage(params.id, saved, participants);
+	realtimeHub.publishRead(
+		params.id,
+		{ rideId: params.id, userId: locals.user.id, readAt: saved.createdAt },
+		participants
+	);
 
-	await notifyChatMessage({
-		recipientIds: participants.filter((uid) => uid !== locals.user!.id),
-		senderName: locals.user.name,
-		rideId: params.id,
-		origin: ride.origin,
-		destination: ride.destination,
-		content
-	});
+	const offlineRecipients = participants.filter(
+		(uid) => uid !== locals.user!.id && !realtimeHub.isUserOnlineInRide(params.id, uid)
+	);
+	if (offlineRecipients.length > 0) {
+		await notifyChatMessage({
+			recipientIds: offlineRecipients,
+			senderName: locals.user.name,
+			rideId: params.id,
+			origin: ride.origin,
+			destination: ride.destination,
+			content
+		});
+	}
 
 	return json({ message: saved }, { status: 201 });
 };

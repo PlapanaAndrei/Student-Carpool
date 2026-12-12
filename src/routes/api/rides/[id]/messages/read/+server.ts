@@ -3,7 +3,7 @@ import { assertCanAccessRideChat, getRideChatParticipantIds } from '$lib/domain/
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
 import { markRideAsRead } from '$lib/server/chat/repository';
-import { rideChatBroker } from '$lib/server/chat/broker';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals }) => {
@@ -28,7 +28,7 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 	const readAt = await markRideAsRead(locals.user.id, params.id);
 	const participants = getRideChatParticipantIds(ride);
 
-	rideChatBroker.publishRead(
+	realtimeHub.publishRead(
 		params.id,
 		{ rideId: params.id, userId: locals.user.id, readAt },
 		participants

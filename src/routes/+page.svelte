@@ -2,12 +2,13 @@
 	import { invalidateAll } from '$app/navigation';
 	import { fade } from 'svelte/transition';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import Star from '@lucide/svelte/icons/star';
 	import X from '@lucide/svelte/icons/x';
 	import Modal from '$lib/components/Modal.svelte';
-	import RideChat from '$lib/components/RideChat.svelte';
+	import { realtime } from '$lib/client/realtime.svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { PageData } from './$types';
@@ -15,7 +16,6 @@
 	let { data }: { data: PageData } = $props();
 
 	let activeTab = $state<'all' | 'my-bookings' | 'my-rides'>('all');
-	let openChatRideId = $state<string | null>(null);
 	let selectedUniversity = $state<string>('all');
 	let searchQuery = $state('');
 	let feedback = $state<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -47,12 +47,43 @@
 	// Reset ephemeral UI state when account changes or logs out
 	$effect(() => {
 		const uid = data.currentUser?.id ?? null;
-		openChatRideId = null;
 		feedback = null;
 		if (!uid) {
 			activeTab = 'all';
 			showPublishForm = false;
 		}
+	});
+
+	// Keep per-ride unread chat badges on Home live without full page refresh
+	$effect(() => {
+		const uid = data.currentUser?.id;
+		if (!uid) return;
+
+		let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+		const scheduleRefresh = () => {
+			if (refreshTimer) clearTimeout(refreshTimer);
+			refreshTimer = setTimeout(() => {
+				refreshTimer = null;
+				void invalidateAll();
+			}, 150);
+		};
+
+		const offMsg = realtime.on('chat:message', (incoming) => {
+			if (incoming.senderId !== uid) {
+				scheduleRefresh();
+			}
+		});
+		const offRead = realtime.on('chat:read', (payload) => {
+			if (payload.userId === uid) {
+				scheduleRefresh();
+			}
+		});
+
+		return () => {
+			if (refreshTimer) clearTimeout(refreshTimer);
+			offMsg();
+			offRead();
+		};
 	});
 
 	let displayedRides = $derived(
@@ -147,9 +178,6 @@
 			const body = await res.json().catch(() => ({}));
 
 			if (res.ok) {
-				if (openChatRideId === rideId) {
-					openChatRideId = null;
-				}
 				feedback = { type: 'info', message: m.rides_msg_cancelled() };
 				await invalidateAll();
 			} else {
@@ -621,18 +649,18 @@
 									<h3 class="text-xs font-bold text-slate-800 dark:text-neutral-100">
 										{m.rides_requests_title({ count: pendingRequests.length })}
 									</h3>
-									<button
-										onclick={() =>
-											(openChatRideId = openChatRideId === ride.id ? null : ride.id)}
+									<a
+										href="/chat?ride={encodeURIComponent(ride.id)}"
 										class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 transition-colors"
 									>
-										<span>{openChatRideId === ride.id ? m.rides_chat_hide() : m.rides_chat_open()}</span>
+										<MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />
+										<span>{m.rides_chat_open()}</span>
 										{#if ride.unreadChatCount > 0}
 											<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
 												{ride.unreadChatCount}
 											</span>
 										{/if}
-									</button>
+									</a>
 								</div>
 
 								{#if pendingRequests.length === 0}
@@ -692,18 +720,18 @@
 
 								<div class="flex items-center gap-2">
 									{#if userBooking && (userBooking.status === 'pending' || userBooking.status === 'accepted')}
-										<button
-											onclick={() =>
-												(openChatRideId = openChatRideId === ride.id ? null : ride.id)}
+										<a
+											href="/chat?ride={encodeURIComponent(ride.id)}"
 											class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 transition-colors"
 										>
-											<span>{openChatRideId === ride.id ? m.rides_chat_hide() : m.rides_chat_open()}</span>
+											<MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />
+											<span>{m.rides_chat_open()}</span>
 											{#if ride.unreadChatCount > 0}
 												<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
 													{ride.unreadChatCount}
 												</span>
 											{/if}
-										</button>
+										</a>
 										<button
 											onclick={() => handleCancel(ride.id)}
 											disabled={isProcessing}
@@ -724,17 +752,6 @@
 							</div>
 						{/if}
 
-						{#if openChatRideId === ride.id && data.currentUser}
-							<RideChat
-								rideId={ride.id}
-								rideTitle={`${ride.origin} → ${ride.destination}`}
-								currentUserId={data.currentUser.id}
-								currentUserName={data.currentUser.name}
-								role={isDriverOfRide ? 'driver' : 'passenger'}
-								showFullChatLink={true}
-								onClose={() => (openChatRideId = null)}
-							/>
-						{/if}
 					</div>
 				</div>
 			{/each}

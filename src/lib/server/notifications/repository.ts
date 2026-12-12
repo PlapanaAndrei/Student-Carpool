@@ -22,7 +22,7 @@ import {
 	type NotificationType
 } from '$lib/domain/notifications';
 import { sendNotificationAlertEmail } from '$lib/server/mailer';
-import { notificationBroker } from './broker';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import { sendWebPushToUser } from './push';
 
 function toNotificationItem(row: NotificationRecord): NotificationItem {
@@ -253,8 +253,8 @@ export async function createNotification(
 	const unreadCount = await getUnreadNotificationCount(input.userId);
 	const activeAlert = shouldPushRealTimeAlert(input.type, prefs);
 
-	// Always push SSE to keep badge/list synced; silent=true during quiet hours
-	notificationBroker.publishCreated(input.userId, item, unreadCount, !activeAlert);
+	// Always push live event to keep badge/list synced; silent=true during quiet hours
+	realtimeHub.publishNotificationCreated(input.userId, item, unreadCount, !activeAlert);
 
 	// Web Push channel (non-blocking)
 	if (prefs.pushEnabled && activeAlert) {
@@ -330,7 +330,7 @@ export async function markBookingNotificationActioned(
 		.where(eq(notification.id, match.id));
 
 	const unreadCount = await getUnreadNotificationCount(userId);
-	notificationBroker.publishCount(userId, unreadCount);
+	realtimeHub.publishNotificationCount(userId, unreadCount);
 }
 
 export async function markNotificationRead(
@@ -351,9 +351,32 @@ export async function markNotificationRead(
 
 	const unreadCount = await getUnreadNotificationCount(userId);
 	if (updated.length > 0) {
-		notificationBroker.publishCount(userId, unreadCount);
+		realtimeHub.publishNotificationCount(userId, unreadCount);
 	}
 	return { updated: updated.length > 0, unreadCount };
+}
+
+export async function markChatNotificationsReadForRide(
+	userId: string,
+	rideId: string
+): Promise<void> {
+	const updated = await db
+		.update(notification)
+		.set({ readAt: new Date() })
+		.where(
+			and(
+				eq(notification.userId, userId),
+				eq(notification.rideId, rideId),
+				eq(notification.type, 'chat_message'),
+				isNull(notification.readAt)
+			)
+		)
+		.returning({ id: notification.id });
+
+	if (updated.length > 0) {
+		const unreadCount = await getUnreadNotificationCount(userId);
+		realtimeHub.publishNotificationCount(userId, unreadCount);
+	}
 }
 
 export async function markAllNotificationsRead(userId: string): Promise<{ unreadCount: number }> {
@@ -362,7 +385,7 @@ export async function markAllNotificationsRead(userId: string): Promise<{ unread
 		.set({ readAt: new Date() })
 		.where(and(eq(notification.userId, userId), isNull(notification.readAt)));
 
-	notificationBroker.publishCount(userId, 0);
+	realtimeHub.publishNotificationCount(userId, 0);
 	return { unreadCount: 0 };
 }
 
@@ -377,7 +400,7 @@ export async function deleteNotification(
 
 	const unreadCount = await getUnreadNotificationCount(userId);
 	if (deleted.length > 0) {
-		notificationBroker.publishCount(userId, unreadCount);
+		realtimeHub.publishNotificationCount(userId, unreadCount);
 	}
 	return { deleted: deleted.length > 0, unreadCount };
 }

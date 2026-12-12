@@ -3,6 +3,7 @@
 	import { fly } from 'svelte/transition';
 	import Bell from '@lucide/svelte/icons/bell';
 	import X from '@lucide/svelte/icons/x';
+	import { realtime } from '$lib/client/realtime.svelte';
 	import type { NotificationItem } from '$lib/domain/notifications';
 	import {
 		formatNotificationContent,
@@ -108,54 +109,39 @@
 			}
 		}
 
-		const es = new EventSource('/api/notifications/stream');
+		const offNew = realtime.on('notification:new', (payload) => {
+			if (payload.notification) {
+				items = [
+					payload.notification,
+					...items.filter((i) => i.id !== payload.notification.id)
+				].slice(0, 10);
+				const formatted = formatNotificationContent(payload.notification);
+				liveAnnouncement = `${formatted.title}: ${formatted.body}`;
 
-		es.addEventListener('notification', (ev) => {
-			try {
-				const payload = JSON.parse((ev as MessageEvent).data) as {
-					notification: NotificationItem;
-					unreadCount: number;
-					silent?: boolean;
-				};
-				if (payload.notification) {
-					items = [
-						payload.notification,
-						...items.filter((i) => i.id !== payload.notification.id)
-					].slice(0, 10);
-					const formatted = formatNotificationContent(payload.notification);
-					liveAnnouncement = `${formatted.title}: ${formatted.body}`;
-
-					if (!payload.silent) {
-						pushToast(payload.notification);
-						maybeShowBrowserNotification(payload.notification);
-					}
+				if (!payload.silent) {
+					pushToast(payload.notification);
+					maybeShowBrowserNotification(payload.notification);
 				}
-				if (typeof payload.unreadCount === 'number') {
-					unreadCount = payload.unreadCount;
-				}
-			} catch {
-				// Ignore malformed frame
+			}
+			if (typeof payload.unreadCount === 'number') {
+				unreadCount = payload.unreadCount;
 			}
 		});
 
-		es.addEventListener('count', (ev) => {
-			try {
-				const payload = JSON.parse((ev as MessageEvent).data) as { unreadCount: number };
-				if (typeof payload.unreadCount === 'number') {
-					unreadCount = payload.unreadCount;
-				}
-			} catch {
-				// Ignore
+		const offCount = realtime.on('notification:count', (payload) => {
+			if (typeof payload.unreadCount === 'number') {
+				unreadCount = payload.unreadCount;
 			}
-			syncLatest();
+			void syncLatest();
 		});
 
-		const onOnline = () => syncLatest();
+		const onOnline = () => void syncLatest();
 		window.addEventListener('online', onOnline);
 
 		return () => {
 			ac.abort();
-			es.close();
+			offNew();
+			offCount();
 			window.removeEventListener('online', onOnline);
 			for (const timer of toastTimers.values()) clearTimeout(timer);
 			toastTimers.clear();

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
+	import { realtime } from '$lib/client/realtime.svelte';
 	import {
 		filterNotifications,
 		type NotificationFilter,
@@ -24,25 +25,14 @@
 	});
 
 	$effect(() => {
-		const es = new EventSource('/api/notifications/stream');
-
-		es.addEventListener('notification', (ev) => {
-			try {
-				const payload = JSON.parse((ev as MessageEvent).data) as {
-					notification: NotificationItem;
-				};
-				if (payload.notification) {
-					items = [
-						payload.notification,
-						...items.filter((i) => i.id !== payload.notification.id)
-					];
-				}
-			} catch {
-				// Ignore malformed frame
+		return realtime.on('notification:new', (payload) => {
+			if (payload.notification) {
+				items = [
+					payload.notification,
+					...items.filter((i) => i.id !== payload.notification.id)
+				];
 			}
 		});
-
-		return () => es.close();
 	});
 
 	let unreadCount = $derived(items.filter((i) => !i.readAt).length);

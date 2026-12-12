@@ -4,7 +4,7 @@ import { booking } from '$lib/server/db/schema.carpool';
 import { respondToBooking, type Decision } from '$lib/domain/bookingDecision';
 import { DomainError } from '$lib/domain/types';
 import { loadRide } from '$lib/server/rideRepository';
-import { rideChatBroker } from '$lib/server/chat/broker';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import { notifyBookingDecision } from '$lib/server/notifications/triggers';
 import { markBookingNotificationActioned } from '$lib/server/notifications/repository';
 import { eq } from 'drizzle-orm';
@@ -57,10 +57,10 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 	}
 
 	if (newStatus === 'rejected') {
-		rideChatBroker.disconnectUserFromRide(targetBooking.rideId, targetBooking.passengerId);
+		realtimeHub.disconnectUserFromRide(targetBooking.rideId, targetBooking.passengerId);
 	}
 
-	rideChatBroker.publishBookingUpdated(
+	realtimeHub.publishBookingUpdated(
 		{
 			rideId: targetBooking.rideId,
 			bookingId: updated.id,

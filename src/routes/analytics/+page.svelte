@@ -3,6 +3,7 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Download from '@lucide/svelte/icons/download';
 	import Printer from '@lucide/svelte/icons/printer';
+	import { realtime } from '$lib/client/realtime.svelte';
 	import type { AnalyticsRange, AnalyticsScope } from '$lib/domain/analytics';
 	import * as m from '$lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -11,7 +12,7 @@
 
 	let summary = $derived(data.summary);
 
-	// Auto-refresh analytics live when booking/notification events arrive
+	// Auto-refresh analytics live when booking/notification events arrive over Socket.IO
 	$effect(() => {
 		let timer: ReturnType<typeof setTimeout> | null = null;
 		const scheduleRefresh = () => {
@@ -21,16 +22,13 @@
 			}, 300);
 		};
 
-		const chatEs = new EventSource('/api/chat/stream');
-		chatEs.addEventListener('booking_updated', scheduleRefresh);
-
-		const notifEs = new EventSource('/api/notifications/stream');
-		notifEs.addEventListener('notification', scheduleRefresh);
+		const offBooking = realtime.on('booking:updated', scheduleRefresh);
+		const offNotif = realtime.on('notification:new', scheduleRefresh);
 
 		return () => {
 			if (timer) clearTimeout(timer);
-			chatEs.close();
-			notifEs.close();
+			offBooking();
+			offNotif();
 		};
 	});
 

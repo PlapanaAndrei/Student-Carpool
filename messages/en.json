@@ -374,5 +374,19 @@
 	"rides_publish_cancel": "Cancel",
 	"rides_msg_published": "Your ride has been published.",
 	"rides_err_publish_generic": "Could not publish the ride.",
-	"rides_empty_driver": "You haven't published any rides yet."
+	"rides_empty_driver": "You haven't published any rides yet.",
+
+	"chat_today": "Today",
+	"chat_yesterday": "Yesterday",
+	"chat_failed": "Failed to send",
+	"chat_retry": "Retry",
+	"chat_scroll_bottom": "Jump to latest",
+	"chat_new_messages_pill": "{count} new",
+	"chat_search_placeholder": "Search conversations...",
+	"chat_filter_all": "All",
+	"chat_filter_unread": "Unread",
+	"chat_filter_driver": "Driver",
+	"chat_filter_passenger": "Passenger",
+	"chat_no_matches": "No conversations match your filter.",
+	"chat_online": "Online"
 }

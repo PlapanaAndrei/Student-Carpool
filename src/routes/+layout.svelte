@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { fly } from 'svelte/transition';
 	import { page } from '$app/state';
+	import { realtime } from '$lib/client/realtime.svelte';
 	import { theme } from '$lib/client/theme.svelte';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import Switch from '$lib/components/Switch.svelte';
@@ -56,22 +57,27 @@
 		}
 	}
 
-	// User-level SSE stream for live unread badge and live booking updates
+	// Single authenticated Socket.IO connection per browser tab
 	$effect(() => {
 		const userId = data.currentUser?.id;
 		if (!userId) {
 			unreadCount = 0;
+			realtime.disconnect();
 			return;
 		}
 
+		realtime.connect(userId);
 		const ac = new AbortController();
+		let unreadSeq = 0;
+		let unreadTimer: ReturnType<typeof setTimeout> | null = null;
 
 		const refreshUnread = async () => {
+			const seq = ++unreadSeq;
 			try {
 				const res = await fetch('/api/chat/conversations', { signal: ac.signal });
-				if (!res.ok) return;
+				if (!res.ok || seq !== unreadSeq) return;
 				const payload = await res.json().catch(() => null);
-				if (payload && typeof payload.totalUnread === 'number') {
+				if (seq === unreadSeq && payload && typeof payload.totalUnread === 'number') {
 					unreadCount = payload.totalUnread;
 				}
 			} catch {
@@ -79,24 +85,38 @@
 			}
 		};
 
-		const es = new EventSource('/api/chat/stream');
+		const scheduleRefreshUnread = (delayMs = 0) => {
+			if (unreadTimer) clearTimeout(unreadTimer);
+			if (delayMs === 0) {
+				void refreshUnread();
+				return;
+			}
+			unreadTimer = setTimeout(() => {
+				unreadTimer = null;
+				void refreshUnread();
+			}, delayMs);
+		};
 
-		es.addEventListener('message', () => {
-			refreshUnread();
+		const offMsg = realtime.on('chat:message', () => {
+			// Brief coalesce lets active RideChat markRead() land first, preventing 0 -> 1 -> 0 badge flicker
+			scheduleRefreshUnread(120);
 		});
 
-		es.addEventListener('read', () => {
-			refreshUnread();
+		const offRead = realtime.on('chat:read', () => {
+			scheduleRefreshUnread(0);
 		});
 
-		es.addEventListener('booking_updated', () => {
-			invalidateAll();
-			refreshUnread();
+		const offBooking = realtime.on('booking:updated', () => {
+			void invalidateAll();
+			scheduleRefreshUnread(0);
 		});
 
 		return () => {
+			if (unreadTimer) clearTimeout(unreadTimer);
 			ac.abort();
-			es.close();
+			offMsg();
+			offRead();
+			offBooking();
 		};
 	});
 

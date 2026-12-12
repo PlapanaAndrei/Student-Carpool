@@ -1,91 +1,98 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import MapPin from '@lucide/svelte/icons/map-pin';
+	import RotateCw from '@lucide/svelte/icons/rotate-cw';
 	import Send from '@lucide/svelte/icons/send';
+	import Users from '@lucide/svelte/icons/users';
 	import X from '@lucide/svelte/icons/x';
+	import { realtime } from '$lib/client/realtime.svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import {
 		MAX_CHAT_MESSAGE_LENGTH,
-		type ChatReadEvent,
 		type ChatRole,
-		type ChatTypingEvent,
 		type RideChatMessage
 	} from '$lib/domain/chat';
 
-	interface UiChatMessage extends RideChatMessage {
+	type DisplayMessage = RideChatMessage & {
 		_pending?: boolean;
-	}
+		_failed?: boolean;
+	};
 
-	interface Props {
-		rideId: string;
-		rideTitle: string;
-		currentUserId: string;
-		currentUserName: string;
-		role: ChatRole;
-		compact?: boolean;
-		showFullChatLink?: boolean;
-		onClose?: () => void;
-	}
+	const GROUP_WINDOW_MS = 3 * 60 * 1000;
 
 	let {
 		rideId,
-		rideTitle,
+		origin,
+		destination,
+		departureAt,
+		meetingPoint,
+		participantCount,
 		currentUserId,
 		currentUserName,
 		role,
-		compact = true,
-		showFullChatLink = false,
-		onClose
-	}: Props = $props();
+		initialMessages,
+		initialCanSend = true,
+		initialOtherReadAt = null
+	}: {
+		rideId: string;
+		origin: string;
+		destination: string;
+		departureAt?: string;
+		meetingPoint?: string;
+		participantCount?: number;
+		currentUserId: string;
+		currentUserName: string;
+		role: ChatRole;
+		initialMessages?: RideChatMessage[];
+		initialCanSend?: boolean;
+		initialOtherReadAt?: string | null;
+	} = $props();
 
-	let messages = $state<UiChatMessage[]>([]);
-	let canSend = $state(true);
-	let otherReadAt = $state<string | null>(null);
-	let loading = $state(true);
-	let sending = $state(false);
+	const seededMessages = untrack(() => initialMessages);
+	let messages = $state<DisplayMessage[]>(seededMessages ? [...seededMessages] : []);
 	let draft = $state('');
+	let loading = $state(seededMessages === undefined);
+	let sending = $state(false);
+	let canSend = $state(untrack(() => initialCanSend));
 	let errorMsg = $state<string | null>(null);
-	let connectionState = $state<'connecting' | 'open' | 'reconnecting' | 'closed'>('connecting');
-	let typingUsers = $state<Record<string, string>>({});
+	let typingUsers = $state<Record<string, { name: string; expiresAt: number }>>({});
+	let onlineUserIds = $state<string[]>([]);
+	let otherReadAt = $state<string | null>(untrack(() => initialOtherReadAt));
 	let messagesContainer = $state<HTMLDivElement | null>(null);
+	let showScrollBtn = $state(false);
+	let unseenBelow = $state(0);
 
 	let lastTypingSentAt = 0;
 	let typingStopTimer: ReturnType<typeof setTimeout> | null = null;
-	const remoteTypingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	let isCurrentlyTyping = false;
 
-	let typingList = $derived(Object.values(typingUsers));
+	let activeTypingNames = $derived(Object.values(typingUsers).map((u) => u.name));
+	let otherOnlineCount = $derived(onlineUserIds.filter((uid) => uid !== currentUserId).length);
 
-	function isNearBottom(): boolean {
-		if (!messagesContainer) return true;
-		const distance =
-			messagesContainer.scrollHeight -
-			messagesContainer.scrollTop -
-			messagesContainer.clientHeight;
-		return distance < 80;
-	}
+	let groupedMessages = $derived.by(() => {
+		return messages.map((msg, idx) => {
+			const prev = messages[idx - 1];
+			const msgDate = new Date(msg.createdAt);
+			const prevDate = prev ? new Date(prev.createdAt) : null;
 
-	async function scrollToBottom(force = false) {
-		if (!force && !isNearBottom()) return;
-		await tick();
-		if (messagesContainer) {
-			messagesContainer.scrollTop = messagesContainer.scrollHeight;
-		}
-	}
+			const showDateDivider = !prevDate || msgDate.toDateString() !== prevDate.toDateString();
+			const isSameSender = Boolean(prev && prev.senderId === msg.senderId);
+			const isWithinWindow = Boolean(
+				prevDate && msgDate.getTime() - prevDate.getTime() < GROUP_WINDOW_MS
+			);
+			const isGrouped = !showDateDivider && isSameSender && isWithinWindow;
 
-	function upsertMessage(incoming: RideChatMessage) {
-		const existingIndex = messages.findIndex(
-			(msg) => msg.id === incoming.id || (incoming.clientId && msg.clientId === incoming.clientId)
-		);
-
-		if (existingIndex !== -1) {
-			messages[existingIndex] = { ...incoming, _pending: false };
-			return;
-		}
-
-		messages = [...messages, { ...incoming, _pending: false }].sort(
-			(a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-		);
-	}
+			return {
+				msg,
+				showDateDivider,
+				isGrouped
+			};
+		});
+	});
 
 	function formatTime(iso: string): string {
 		const date = new Date(iso);
@@ -94,331 +101,486 @@
 		return date.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
 	}
 
-	function isReadByOther(msg: UiChatMessage): boolean {
-		if (msg.senderId !== currentUserId || msg._pending || !otherReadAt) return false;
-		return new Date(otherReadAt).getTime() >= new Date(msg.createdAt).getTime();
+	function formatDayDivider(iso: string): string {
+		const date = new Date(iso);
+		if (Number.isNaN(date.getTime())) return '';
+		const now = new Date();
+		const yesterday = new Date(now);
+		yesterday.setDate(now.getDate() - 1);
+
+		if (date.toDateString() === now.toDateString()) return m.chat_today();
+		if (date.toDateString() === yesterday.toDateString()) return m.chat_yesterday();
+
+		const loc = getLocale() === 'ro' ? 'ro-RO' : 'en-US';
+		return date.toLocaleDateString(loc, {
+			day: 'numeric',
+			month: 'long',
+			year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+		});
 	}
 
-	async function markRead(activeRideId: string) {
+	function formatDeparture(iso: string): string {
+		const date = new Date(iso);
+		if (Number.isNaN(date.getTime())) return '';
+		const loc = getLocale() === 'ro' ? 'ro-RO' : 'en-US';
+		return date.toLocaleDateString(loc, {
+			day: 'numeric',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit'
+		});
+	}
+
+	function isNearBottom(): boolean {
+		if (!messagesContainer) return true;
+		const { scrollTop, scrollHeight, clientHeight } = messagesContainer;
+		return scrollHeight - scrollTop - clientHeight < 100;
+	}
+
+	function handleScroll() {
+		const near = isNearBottom();
+		showScrollBtn = !near;
+		if (near && unseenBelow > 0) {
+			unseenBelow = 0;
+			markRead();
+		} else if (near) {
+			unseenBelow = 0;
+		}
+	}
+
+	async function scrollToBottom(force = false) {
+		await tick();
+		if (!messagesContainer) return;
+		if (force || isNearBottom()) {
+			messagesContainer.scrollTop = messagesContainer.scrollHeight;
+			showScrollBtn = false;
+			if (unseenBelow > 0) {
+				unseenBelow = 0;
+				markRead();
+			}
+		}
+	}
+
+	function mergeMessages(incoming: RideChatMessage[]) {
+		const byId = new Map<string, DisplayMessage>();
+		for (const existing of messages) {
+			byId.set(existing.id, existing);
+		}
+		for (const msg of incoming) {
+			if (msg.clientId) {
+				for (const [k, v] of byId.entries()) {
+					if (v.clientId === msg.clientId && k !== msg.id) {
+						byId.delete(k);
+					}
+				}
+			}
+			byId.set(msg.id, msg);
+		}
+		messages = Array.from(byId.values()).sort((a, b) =>
+			a.createdAt.localeCompare(b.createdAt)
+		);
+	}
+
+	function upsertMessage(incoming: RideChatMessage) {
+		const existingIdx = messages.findIndex(
+			(msg) =>
+				msg.id === incoming.id ||
+				(incoming.clientId && msg.clientId && msg.clientId === incoming.clientId)
+		);
+
+		if (existingIdx !== -1) {
+			const updated = [...messages];
+			updated[existingIdx] = incoming;
+			messages = updated.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+			return;
+		}
+
+		messages = [...messages, incoming].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	}
+
+	let lastMarkReadSentAt = 0;
+	function markRead(force = false) {
 		if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-		try {
-			await fetch(`/api/rides/${encodeURIComponent(activeRideId)}/messages/read`, {
-				method: 'POST'
-			});
-		} catch {
-			// Best-effort read receipt
-		}
-	}
-
-	async function notifyTyping(activeRideId: string, isTyping: boolean) {
-		try {
-			await fetch(`/api/rides/${encodeURIComponent(activeRideId)}/typing`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ isTyping })
-			});
-		} catch {
-			// Ignore transient typing errors
-		}
-	}
-
-	function handleDraftInput() {
-		if (!canSend) return;
 		const now = Date.now();
-		if (draft.trim().length > 0 && now - lastTypingSentAt > 2500) {
-			lastTypingSentAt = now;
-			notifyTyping(rideId, true);
-		}
+		if (!force && now - lastMarkReadSentAt < 400) return;
+		lastMarkReadSentAt = now;
+		void realtime.markRead(rideId);
+	}
 
+	function handleInput() {
+		if (!canSend) return;
+		if (!draft.trim()) {
+			if (typingStopTimer) clearTimeout(typingStopTimer);
+			if (isCurrentlyTyping) {
+				isCurrentlyTyping = false;
+				realtime.sendTyping(rideId, false);
+			}
+			return;
+		}
+		const now = Date.now();
+		if (!isCurrentlyTyping || now - lastTypingSentAt > 2000) {
+			isCurrentlyTyping = true;
+			lastTypingSentAt = now;
+			realtime.sendTyping(rideId, true);
+		}
 		if (typingStopTimer) clearTimeout(typingStopTimer);
 		typingStopTimer = setTimeout(() => {
-			notifyTyping(rideId, false);
-		}, 3000);
+			if (isCurrentlyTyping) {
+				isCurrentlyTyping = false;
+				realtime.sendTyping(rideId, false);
+			}
+		}, 2500);
 	}
 
-	function clearRemoteTyping(userId: string) {
-		const timer = remoteTypingTimers.get(userId);
-		if (timer) {
-			clearTimeout(timer);
-			remoteTypingTimers.delete(userId);
-		}
-		if (userId in typingUsers) {
+	function clearTypingUser(userId: string) {
+		if (typingUsers[userId]) {
 			const next = { ...typingUsers };
 			delete next[userId];
 			typingUsers = next;
 		}
 	}
 
+	function isMessageReadByOther(msg: DisplayMessage): boolean {
+		if (msg.senderId !== currentUserId || msg._pending || msg._failed || !otherReadAt) return false;
+		return new Date(otherReadAt).getTime() >= new Date(msg.createdAt).getTime();
+	}
+
+	// Main lifecycle: join Socket.IO room, sync history when needed, listen to live events
 	$effect(() => {
-		const activeRideId = rideId;
-		const activeUserId = currentUserId;
+		const currentRide = rideId;
+		const userId = currentUserId;
+		if (!currentRide || !userId) return;
+
+		let disposed = false;
 		const ac = new AbortController();
 
-		messages = [];
-		typingUsers = {};
-		otherReadAt = null;
-		loading = true;
 		errorMsg = null;
-		connectionState = 'connecting';
+		typingUsers = {};
 
-		let es: EventSource | null = null;
+		const typingPruner = setInterval(() => {
+			const now = Date.now();
+			let changed = false;
+			const next: Record<string, { name: string; expiresAt: number }> = {};
+			for (const [uid, info] of Object.entries(typingUsers)) {
+				if (info.expiresAt > now) {
+					next[uid] = info;
+				} else {
+					changed = true;
+				}
+			}
+			if (changed) typingUsers = next;
+		}, 1000);
 
-		const init = async () => {
-			let lastId: string | null = null;
+		const onVisibility = () => {
+			if (document.visibilityState === 'visible') {
+				markRead();
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+
+		async function syncHistory(afterId?: string) {
+			const url = afterId
+				? `/api/rides/${encodeURIComponent(currentRide)}/messages?after=${encodeURIComponent(afterId)}`
+				: `/api/rides/${encodeURIComponent(currentRide)}/messages`;
 
 			try {
-				const res = await fetch(
-					`/api/rides/${encodeURIComponent(activeRideId)}/messages`,
-					{ signal: ac.signal }
-				);
+				const res = await fetch(url, { signal: ac.signal });
+				if (disposed) return;
 
-				const data = await res.json().catch(() => ({}));
 				if (!res.ok) {
-					errorMsg = data.message || m.chat_err_load();
-					connectionState = 'closed';
+					const body = await res.json().catch(() => ({}));
+					if (res.status === 403) {
+						canSend = false;
+						errorMsg = body.message || m.chat_err_load();
+					} else if (!afterId) {
+						errorMsg = body.message || m.chat_err_load();
+					}
 					return;
 				}
 
-				const fetched = Array.isArray(data.messages) ? (data.messages as RideChatMessage[]) : [];
-				for (const msg of fetched) {
-					upsertMessage(msg);
+				const data = (await res.json()) as {
+					messages: RideChatMessage[];
+					canSend: boolean;
+					otherReadAt: string | null;
+				};
+				if (disposed) return;
+
+				canSend = data.canSend;
+				if (data.otherReadAt && (!otherReadAt || data.otherReadAt > otherReadAt)) {
+					otherReadAt = data.otherReadAt;
 				}
-				canSend = data.canSend !== false;
-				otherReadAt = typeof data.otherReadAt === 'string' ? data.otherReadAt : null;
-
-				if (fetched.length > 0) {
-					lastId = fetched[fetched.length - 1].id;
-				}
-
-				await scrollToBottom(true);
-				markRead(activeRideId);
-			} catch (err) {
-				if ((err as { name?: string })?.name !== 'AbortError') {
-					errorMsg = m.chat_err_network_load();
-					connectionState = 'closed';
-				}
-				return;
-			} finally {
-				if (!ac.signal.aborted) {
-					loading = false;
-				}
-			}
-
-			if (ac.signal.aborted) return;
-
-			const streamUrl = lastId
-				? `/api/rides/${encodeURIComponent(activeRideId)}/messages/stream?after=${encodeURIComponent(lastId)}`
-				: `/api/rides/${encodeURIComponent(activeRideId)}/messages/stream`;
-
-			es = new EventSource(streamUrl);
-
-			es.addEventListener('connected', () => {
-				connectionState = 'open';
 				errorMsg = null;
-			});
 
-			es.onopen = () => {
-				connectionState = 'open';
-			};
-
-			es.addEventListener('message', async (event) => {
-				try {
-					const incoming = JSON.parse((event as MessageEvent).data) as RideChatMessage;
-					clearRemoteTyping(incoming.senderId);
-					const shouldScroll = incoming.senderId === activeUserId || isNearBottom();
-					upsertMessage(incoming);
-					if (incoming.senderId !== activeUserId) {
-						markRead(activeRideId);
-					}
-					if (shouldScroll) {
-						await scrollToBottom(true);
-					}
-				} catch {
-					// Ignore malformed event payloads
+				if (!afterId || data.messages.length > 0) {
+					mergeMessages(data.messages);
 				}
-			});
 
-			es.addEventListener('typing', (event) => {
-				try {
-					const evt = JSON.parse((event as MessageEvent).data) as ChatTypingEvent;
-					if (evt.userId === activeUserId) return;
-
-					if (!evt.isTyping) {
-						clearRemoteTyping(evt.userId);
-						return;
-					}
-
-					typingUsers = { ...typingUsers, [evt.userId]: evt.userName };
-					const existing = remoteTypingTimers.get(evt.userId);
-					if (existing) clearTimeout(existing);
-					remoteTypingTimers.set(
-						evt.userId,
-						setTimeout(() => clearRemoteTyping(evt.userId), 4000)
-					);
-				} catch {
-					// Ignore malformed typing payload
+				markRead();
+			} catch (err) {
+				if (disposed || (err as Error).name === 'AbortError') return;
+				if (!afterId && messages.length === 0) {
+					errorMsg = m.chat_err_network_load();
 				}
-			});
-
-			es.addEventListener('read', (event) => {
-				try {
-					const evt = JSON.parse((event as MessageEvent).data) as ChatReadEvent;
-					if (evt.userId !== activeUserId) {
-						if (!otherReadAt || evt.readAt > otherReadAt) {
-							otherReadAt = evt.readAt;
-						}
-					}
-				} catch {
-					// Ignore malformed read payload
+			} finally {
+				if (!disposed && !afterId) {
+					loading = false;
+					await scrollToBottom(true);
 				}
-			});
-
-			es.onerror = () => {
-				if (es && es.readyState === EventSource.CLOSED) {
-					connectionState = 'closed';
-					errorMsg = m.chat_err_stream_closed();
-				} else {
-					connectionState = 'reconnecting';
-				}
-			};
-		};
-
-		const onVisibilityChange = () => {
-			if (document.visibilityState === 'visible') {
-				markRead(activeRideId);
 			}
-		};
+		}
 
-		document.addEventListener('visibilitychange', onVisibilityChange);
-		init();
+		// Subscribe to Socket.IO events for this ride
+		const offMessage = realtime.on('chat:message', (incoming) => {
+			if (disposed || incoming.rideId !== currentRide) return;
+			const shouldStick = isNearBottom() || incoming.senderId === userId;
+			upsertMessage(incoming);
+			clearTypingUser(incoming.senderId);
+			if (shouldStick) {
+				if (incoming.senderId !== userId) {
+					markRead(true);
+				}
+				void scrollToBottom(true);
+			} else {
+				unseenBelow += 1;
+				showScrollBtn = true;
+			}
+		});
+
+		const offTyping = realtime.on('chat:typing', (payload) => {
+			if (disposed || payload.rideId !== currentRide || payload.userId === userId) return;
+			if (payload.isTyping) {
+				typingUsers = {
+					...typingUsers,
+					[payload.userId]: { name: payload.userName, expiresAt: Date.now() + 4500 }
+				};
+			} else {
+				clearTypingUser(payload.userId);
+			}
+		});
+
+		const offRead = realtime.on('chat:read', (payload) => {
+			if (disposed || payload.rideId !== currentRide || payload.userId === userId) return;
+			if (!otherReadAt || payload.readAt > otherReadAt) {
+				otherReadAt = payload.readAt;
+			}
+		});
+
+		const offPresence = realtime.on('chat:presence', (payload) => {
+			if (disposed || payload.rideId !== currentRide) return;
+			onlineUserIds = payload.onlineUserIds;
+		});
+
+		// Join ride room over Socket.IO
+		void realtime.joinRide(currentRide).then((res) => {
+			if (disposed) return;
+			if (res.ok && res.onlineUserIds) {
+				onlineUserIds = res.onlineUserIds;
+			}
+		});
+
+		if (seededMessages !== undefined) {
+			loading = false;
+			void scrollToBottom(true);
+			markRead();
+		} else {
+			loading = true;
+			void syncHistory();
+		}
 
 		return () => {
+			disposed = true;
 			ac.abort();
-			es?.close();
-			document.removeEventListener('visibilitychange', onVisibilityChange);
+			clearInterval(typingPruner);
 			if (typingStopTimer) clearTimeout(typingStopTimer);
-			for (const timer of remoteTypingTimers.values()) {
-				clearTimeout(timer);
+			if (isCurrentlyTyping) {
+				isCurrentlyTyping = false;
+				realtime.sendTyping(currentRide, false);
 			}
-			remoteTypingTimers.clear();
+			document.removeEventListener('visibilitychange', onVisibility);
+			offMessage();
+			offTyping();
+			offRead();
+			offPresence();
+			realtime.leaveRide(currentRide);
 		};
 	});
 
-	async function sendMessage(event?: Event) {
-		event?.preventDefault();
-		const trimmed = draft.trim();
-		if (!trimmed || !canSend || sending) return;
+	// Event-driven reconnect backfill: fires on every Socket.IO reconnect (even sub-second drops)
+	let lastHandledConnectCount = untrack(() => realtime.connectCount);
+	$effect(() => {
+		const count = realtime.connectCount;
+		const currentRide = rideId;
+		if (count <= lastHandledConnectCount || !currentRide) return;
+		lastHandledConnectCount = count;
 
-		if (trimmed.length > MAX_CHAT_MESSAGE_LENGTH) {
-			errorMsg = m.chat_err_too_long({ max: MAX_CHAT_MESSAGE_LENGTH });
-			return;
-		}
+		const latest = untrack(() =>
+			[...messages].reverse().find((msg) => !msg._pending && !msg._failed)
+		);
+		const url = latest?.id
+			? `/api/rides/${encodeURIComponent(currentRide)}/messages?after=${encodeURIComponent(latest.id)}`
+			: `/api/rides/${encodeURIComponent(currentRide)}/messages`;
 
-		if (typingStopTimer) {
-			clearTimeout(typingStopTimer);
-			typingStopTimer = null;
-		}
-		notifyTyping(rideId, false);
+		void fetch(url)
+			.then((res) => (res.ok ? res.json() : null))
+			.then(
+				(
+					data: {
+						messages?: RideChatMessage[];
+						canSend?: boolean;
+						otherReadAt?: string | null;
+					} | null
+				) => {
+					if (!data || currentRide !== rideId) return;
+					if (typeof data.canSend === 'boolean') canSend = data.canSend;
+					if (data.otherReadAt && (!otherReadAt || data.otherReadAt > otherReadAt)) {
+						otherReadAt = data.otherReadAt;
+					}
+					if (data.messages && data.messages.length > 0) {
+						mergeMessages(data.messages);
+						if (isNearBottom()) {
+							markRead();
+							void scrollToBottom(true);
+						}
+					}
+				}
+			)
+			.catch(() => {});
+	});
 
-		const clientId = crypto.randomUUID();
-		const optimistic: UiChatMessage = {
-			id: `temp_${clientId}`,
+	async function dispatchMessage(content: string, existingClientId?: string) {
+		const clientId =
+			existingClientId ??
+			(typeof crypto !== 'undefined' && 'randomUUID' in crypto
+				? crypto.randomUUID()
+				: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+
+		const optimisticId = `optimistic-${clientId}`;
+
+		const optimisticMsg: DisplayMessage = {
+			id: optimisticId,
 			rideId,
 			senderId: currentUserId,
 			senderName: currentUserName,
 			senderRole: role,
-			content: trimmed,
-			createdAt: new Date().toISOString(),
+			content,
 			clientId,
-			_pending: true
+			createdAt: new Date().toISOString(),
+			_pending: true,
+			_failed: false
 		};
 
-		draft = '';
-		errorMsg = null;
+		if (existingClientId) {
+			messages = messages.map((msg) => (msg.clientId === existingClientId ? optimisticMsg : msg));
+		} else {
+			messages = [...messages, optimisticMsg];
+		}
+
 		sending = true;
-		messages = [...messages, optimistic];
+		errorMsg = null;
 		await scrollToBottom(true);
 
 		try {
-			const res = await fetch(`/api/rides/${encodeURIComponent(rideId)}/messages`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ content: trimmed, clientId })
-			});
-
-			const data = await res.json().catch(() => ({}));
-
+			const res = await realtime.sendMessage(rideId, content, clientId);
 			if (!res.ok) {
-				messages = messages.filter((msg) => msg.clientId !== clientId);
-				draft = trimmed;
-				errorMsg = data.message || m.chat_err_send();
+				messages = messages.map((msg) =>
+					msg.clientId === clientId ? { ...msg, _pending: false, _failed: true } : msg
+				);
+				errorMsg = res.error || m.chat_err_send();
 				return;
 			}
 
-			if (data.message) {
-				upsertMessage(data.message as RideChatMessage);
+			if (res.message) {
+				upsertMessage(res.message);
+				await scrollToBottom(true);
 			}
 		} catch {
-			messages = messages.filter((msg) => msg.clientId !== clientId);
-			draft = trimmed;
+			messages = messages.map((msg) =>
+				msg.clientId === clientId ? { ...msg, _pending: false, _failed: true } : msg
+			);
 			errorMsg = m.chat_err_network_send();
 		} finally {
 			sending = false;
 		}
 	}
 
-	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Enter' && !event.shiftKey) {
-			event.preventDefault();
-			sendMessage();
+	async function sendMessage(e?: Event) {
+		e?.preventDefault();
+		const content = draft.trim();
+		if (!content || sending || !canSend) return;
+
+		if (typingStopTimer) clearTimeout(typingStopTimer);
+		if (isCurrentlyTyping) {
+			isCurrentlyTyping = false;
+			realtime.sendTyping(rideId, false);
+		}
+
+		draft = '';
+		await dispatchMessage(content);
+	}
+
+	function dismissFailedMessage(id: string) {
+		messages = messages.filter((msg) => msg.id !== id);
+	}
+
+	function handleKeydown(e: KeyboardEvent) {
+		if (e.key === 'Enter' && !e.shiftKey) {
+			e.preventDefault();
+			void sendMessage();
 		}
 	}
 </script>
 
-<div
-	class="{compact ? 'mt-4 rounded-xl border border-slate-200 dark:border-neutral-800' : 'h-full flex flex-col'} bg-slate-50/70 dark:bg-black overflow-hidden"
->
-	<!-- Header -->
-	<div class="px-4 py-3 bg-white dark:bg-neutral-950 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 shrink-0">
-		<div class="min-w-0">
-			<div class="flex items-center gap-2">
-				<h4 class="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate">{rideTitle}</h4>
-				{#if connectionState === 'reconnecting' || connectionState === 'closed'}
-					<span
-						class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 {connectionState === 'closed'
-							? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-							: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'}"
-					>
-						<span
-							class="w-1.5 h-1.5 rounded-full {connectionState === 'closed'
-								? 'bg-rose-500'
-								: 'bg-amber-500'}"
-						></span>
-						{connectionState === 'closed' ? m.chat_disconnected() : m.chat_reconnecting()}
-					</span>
+<div class="h-full flex flex-col bg-slate-50/70 dark:bg-black overflow-hidden">
+	<!-- Ride Details Header -->
+	<div class="px-4 py-3 bg-white dark:bg-neutral-950 border-b border-slate-200 dark:border-neutral-800 shrink-0">
+		<div class="flex items-center justify-between gap-3">
+			<div class="min-w-0">
+				<div class="flex items-center gap-2">
+					<h4 class="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
+						<span class="truncate">{origin}</span>
+						<ArrowRight class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
+						<span class="truncate">{destination}</span>
+					</h4>
+					{#if realtime.status === 'reconnecting'}
+						<span class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
+							<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+							{m.chat_reconnecting()}
+						</span>
+					{:else if otherOnlineCount > 0}
+						<span class="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
+							<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+							{m.chat_online()}
+						</span>
+					{/if}
+				</div>
+
+				{#if departureAt || meetingPoint || participantCount}
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500 dark:text-neutral-400">
+						{#if departureAt}
+							<span class="inline-flex items-center gap-1">
+								<Calendar class="h-3 w-3 shrink-0" aria-hidden="true" />
+								{formatDeparture(departureAt)}
+							</span>
+						{/if}
+						{#if meetingPoint}
+							<span class="inline-flex items-center gap-1 truncate max-w-xs">
+								<MapPin class="h-3 w-3 shrink-0" aria-hidden="true" />
+								<span class="truncate">{meetingPoint}</span>
+							</span>
+						{/if}
+						{#if participantCount}
+							<span class="inline-flex items-center gap-1">
+								<Users class="h-3 w-3 shrink-0" aria-hidden="true" />
+								{participantCount === 1
+									? m.chat_participant_one()
+									: m.chat_participant_many({ count: participantCount })}
+							</span>
+						{/if}
+					</div>
+				{:else}
+					<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.chat_visibility_hint()}</p>
 				{/if}
 			</div>
-			<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.chat_visibility_hint()}</p>
-		</div>
-
-		<div class="flex items-center gap-2 shrink-0">
-			{#if showFullChatLink}
-				<a
-					href={`/chat?ride=${encodeURIComponent(rideId)}`}
-					class="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 px-2 py-1 rounded hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
-				>
-					{m.chat_open_full()}
-				</a>
-			{/if}
-			{#if onClose}
-				<button
-					type="button"
-					onclick={onClose}
-					class="text-xs text-slate-500 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-neutral-100 px-2 py-1 rounded hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors"
-				>
-					{m.chat_close()}
-				</button>
-			{/if}
 		</div>
 	</div>
 
@@ -436,55 +598,115 @@
 		</div>
 	{/if}
 
-	<!-- Messages list -->
-	<div
-		bind:this={messagesContainer}
-		class="{compact ? 'h-64' : 'flex-1 min-h-[20rem]'} overflow-y-auto overscroll-contain p-4 space-y-3"
-	>
-		{#if loading}
-			<p class="text-xs text-slate-400 text-center py-8">{m.chat_loading()}</p>
-		{:else if messages.length === 0}
-			<p class="text-xs text-slate-400 text-center py-8">{m.chat_empty()}</p>
-		{:else}
-			{#each messages as msg (msg.id)}
-				{@const isOwn = msg.senderId === currentUserId}
-				{@const read = isReadByOther(msg)}
-				<div class="flex flex-col {isOwn ? 'items-end' : 'items-start'}">
-					<div class="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500 dark:text-neutral-400">
-						<span class="font-medium text-slate-700 dark:text-neutral-300">{isOwn ? m.chat_you() : msg.senderName}</span>
-						{#if msg.senderRole === 'driver'}
-							<span class="px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold">
-								{m.chat_driver_badge()}
+	<!-- Messages container + floating scroll-to-bottom button -->
+	<div class="relative flex-1 min-h-0 flex flex-col">
+		<div
+			bind:this={messagesContainer}
+			onscroll={handleScroll}
+			class="flex-1 min-h-[20rem] overflow-y-auto overscroll-contain p-4"
+		>
+			{#if loading}
+				<div class="space-y-3 py-4 animate-pulse" aria-busy="true">
+					<div class="h-8 w-44 rounded-2xl bg-slate-200 dark:bg-neutral-900"></div>
+					<div class="h-8 w-56 rounded-2xl bg-slate-200 dark:bg-neutral-900 ml-auto"></div>
+					<div class="h-8 w-36 rounded-2xl bg-slate-200 dark:bg-neutral-900"></div>
+				</div>
+			{:else if messages.length === 0 && !errorMsg}
+				<p class="text-xs text-slate-400 dark:text-neutral-500 text-center py-10">{m.chat_empty()}</p>
+			{:else}
+				{#each groupedMessages as entry (entry.msg.id)}
+					{@const msg = entry.msg}
+					{@const isOwn = msg.senderId === currentUserId}
+					{@const isRead = isMessageReadByOther(msg)}
+
+					{#if entry.showDateDivider}
+						<div class="flex items-center justify-center my-4 first:mt-1">
+							<span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200/70 dark:bg-neutral-900 text-slate-600 dark:text-neutral-400">
+								{formatDayDivider(msg.createdAt)}
+							</span>
+						</div>
+					{/if}
+
+					<div class="flex flex-col {isOwn ? 'items-end' : 'items-start'} {entry.isGrouped ? 'mt-1' : 'mt-3 first:mt-0'}">
+						{#if !entry.isGrouped}
+							<div class="flex items-center gap-1.5 mb-1 px-1 text-[11px] text-slate-500 dark:text-neutral-400">
+								<span class="font-medium text-slate-700 dark:text-neutral-300">
+									{isOwn ? m.chat_you() : msg.senderName}
+								</span>
+								{#if msg.senderRole === 'driver'}
+									<span class="px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold">
+										{m.chat_driver_badge()}
+									</span>
+								{/if}
+							</div>
+						{/if}
+
+						<div
+							class="max-w-[80%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words {isOwn
+								? msg._failed
+									? 'bg-rose-600 text-white rounded-br-sm'
+									: 'bg-blue-600 text-white rounded-br-sm'
+								: 'bg-white dark:bg-neutral-950 text-slate-800 dark:text-neutral-100 border border-slate-200 dark:border-neutral-800 rounded-bl-sm'} {msg._pending
+								? 'opacity-70'
+								: ''}"
+						>
+							{msg.content}
+						</div>
+
+						{#if msg._failed}
+							<div class="flex items-center gap-2 mt-1 px-1 text-[10px] text-rose-600 dark:text-rose-400">
+								<span>{m.chat_failed()}</span>
+								<button
+									type="button"
+									onclick={() => dispatchMessage(msg.content, msg.clientId)}
+									class="inline-flex items-center gap-1 font-semibold underline hover:text-rose-800 dark:hover:text-rose-300"
+								>
+									<RotateCw class="h-2.5 w-2.5" aria-hidden="true" />
+									{m.chat_retry()}
+								</button>
+								<button
+									type="button"
+									onclick={() => dismissFailedMessage(msg.id)}
+									aria-label={m.notif_toast_dismiss()}
+									class="hover:text-rose-800 dark:hover:text-rose-300"
+								>
+									<X class="h-3 w-3" aria-hidden="true" />
+								</button>
+							</div>
+						{:else}
+							<span class="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5 px-1">
+								{msg._pending ? m.chat_sending() : formatTime(msg.createdAt)}
+								{#if isOwn && !msg._pending}
+									· {isRead ? m.chat_read() : m.chat_sent()}
+								{/if}
 							</span>
 						{/if}
-						<span class="text-slate-400">{formatTime(msg.createdAt)}</span>
 					</div>
+				{/each}
+			{/if}
+		</div>
 
-					<div
-						class="max-w-[82%] rounded-xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words {isOwn
-							? 'bg-blue-600 text-white rounded-br-sm'
-							: 'bg-white dark:bg-neutral-950 text-slate-800 dark:text-neutral-100 border border-slate-200 dark:border-neutral-800 rounded-bl-sm'} {msg._pending
-							? 'opacity-70'
-							: ''}"
-					>
-						{msg.content}
-					</div>
-
-					{#if isOwn}
-						<span class="text-[10px] text-slate-400 mt-0.5 px-1">
-							{msg._pending ? m.chat_sending() : read ? m.chat_read() : m.chat_sent()}
-						</span>
-					{/if}
-				</div>
-			{/each}
+		{#if showScrollBtn}
+			<button
+				type="button"
+				onclick={() => scrollToBottom(true)}
+				aria-label={m.chat_scroll_bottom()}
+				class="absolute bottom-3 right-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-white dark:bg-neutral-950 text-slate-700 dark:text-neutral-200 border border-slate-200 dark:border-neutral-700 shadow-md hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+			>
+				<ArrowDown class="h-3.5 w-3.5" aria-hidden="true" />
+				{#if unseenBelow > 0}
+					<span>{m.chat_new_messages_pill({ count: String(unseenBelow) })}</span>
+				{/if}
+			</button>
 		{/if}
 	</div>
 
-	{#if typingList.length > 0}
+	<!-- Typing indicator -->
+	{#if activeTypingNames.length > 0}
 		<div class="px-4 py-1.5 text-[11px] text-slate-500 dark:text-neutral-400 italic bg-slate-50 dark:bg-neutral-950 border-t border-slate-100 dark:border-neutral-800 shrink-0">
-			{typingList.length === 1
-				? m.chat_typing_one({ names: typingList.join(', ') })
-				: m.chat_typing_many({ names: typingList.join(', ') })}
+			{activeTypingNames.length === 1
+				? m.chat_typing_one({ names: activeTypingNames[0] })
+				: m.chat_typing_many({ names: activeTypingNames.join(', ') })}
 		</div>
 	{/if}
 
@@ -496,8 +718,7 @@
 			<div class="flex items-end gap-2">
 				<textarea
 					bind:value={draft}
-					oninput={handleDraftInput}
-					onblur={() => notifyTyping(rideId, false)}
+					oninput={handleInput}
 					onkeydown={handleKeydown}
 					rows="1"
 					maxlength={MAX_CHAT_MESSAGE_LENGTH}

@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import type { RideChatMessage } from '$lib/domain/chat';
 import { db } from '$lib/server/db';
 import { chatReadCursor, rideMessage } from '$lib/server/db/schema.carpool';
+import { markChatNotificationsReadForRide } from '$lib/server/notifications/repository';
 
 function toDomainMessage(row: typeof rideMessage.$inferSelect): RideChatMessage {
 	return {
@@ -24,7 +25,7 @@ export async function listRideMessages(
 		.select()
 		.from(rideMessage)
 		.where(eq(rideMessage.rideId, rideId))
-		.orderBy(asc(rideMessage.createdAt));
+		.orderBy(asc(rideMessage.createdAt), asc(rideMessage.id));
 
 	const all = rows.map(toDomainMessage);
 
@@ -43,6 +44,25 @@ export async function listRideMessages(
 export async function saveRideMessage(
 	input: Omit<RideChatMessage, 'id' | 'createdAt'>
 ): Promise<RideChatMessage> {
+	// Idempotency: if a retry arrives with the same (rideId, senderId, clientId), return the existing message
+	if (input.clientId) {
+		const [existing] = await db
+			.select()
+			.from(rideMessage)
+			.where(
+				and(
+					eq(rideMessage.rideId, input.rideId),
+					eq(rideMessage.senderId, input.senderId),
+					eq(rideMessage.clientId, input.clientId)
+				)
+			)
+			.limit(1);
+
+		if (existing) {
+			return toDomainMessage(existing);
+		}
+	}
+
 	const [inserted] = await db
 		.insert(rideMessage)
 		.values({
@@ -70,20 +90,38 @@ export async function getLastReadAt(userId: string, rideId: string): Promise<str
 	return row ? row.readAt.toISOString() : null;
 }
 
+const recentReadCache = new Map<string, { ts: number; readAt: string }>();
+
 export async function markRideAsRead(
 	userId: string,
 	rideId: string,
-	at: Date = new Date()
+	at?: Date
 ): Promise<string> {
-	await db
+	const cacheKey = `${userId}:${rideId}`;
+	if (!at) {
+		const cached = recentReadCache.get(cacheKey);
+		if (cached && Date.now() - cached.ts < 500) {
+			return cached.readAt;
+		}
+	}
+
+	const targetExpr = at ? sql`${at.toISOString()}::timestamptz` : sql`now()`;
+
+	const [row] = await db
 		.insert(chatReadCursor)
-		.values({ userId, rideId, readAt: at })
+		.values({ userId, rideId, ...(at ? { readAt: at } : {}) })
 		.onConflictDoUpdate({
 			target: [chatReadCursor.userId, chatReadCursor.rideId],
-			set: { readAt: at }
-		});
+			set: { readAt: sql`GREATEST(${chatReadCursor.readAt}, ${targetExpr})` }
+		})
+		.returning({ readAt: chatReadCursor.readAt });
 
-	return at.toISOString();
+	const readAtIso = (row?.readAt ?? at ?? new Date()).toISOString();
+	recentReadCache.set(cacheKey, { ts: Date.now(), readAt: readAtIso });
+
+	void markChatNotificationsReadForRide(userId, rideId).catch(() => {});
+
+	return readAtIso;
 }
 
 export async function getOtherParticipantsMaxReadAt(
