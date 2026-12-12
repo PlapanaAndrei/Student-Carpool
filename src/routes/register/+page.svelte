@@ -23,15 +23,15 @@
 	let strength = $derived(evaluatePasswordStrength(passwordInput));
 </script>
 
-<div class="max-w-md mx-auto py-6">
-	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8">
+<div class="max-w-md mx-auto py-2 sm:py-6">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
 		<div class="mb-6">
 			<h1 class="text-xl font-bold text-slate-900 dark:text-neutral-50">{m.auth_register_title()}</h1>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-1">{m.auth_register_subtitle()}</p>
 		</div>
 
 		{#if form?.error}
-			<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+			<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
 				{form.error}
 			</div>
 		{/if}
@@ -59,7 +59,7 @@
 					autocomplete="name"
 					value={form?.values?.name ?? ''}
 					placeholder={m.auth_name_placeholder()}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
 
@@ -75,7 +75,7 @@
 					autocomplete="email"
 					bind:value={emailInput}
 					placeholder={m.auth_email_placeholder()}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 				{#if detectedUniversity}
 					<p class="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -96,7 +96,7 @@
 					type="text"
 					value={form?.values?.faculty ?? ''}
 					placeholder={m.auth_faculty_placeholder()}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
 
@@ -108,7 +108,7 @@
 					<button
 						type="button"
 						onclick={() => (showPassword = !showPassword)}
-						class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+						class="text-xs font-medium px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 					>
 						{showPassword ? m.auth_hide() : m.auth_show()}
 					</button>
@@ -122,7 +122,7 @@
 					autocomplete="new-password"
 					bind:value={passwordInput}
 					placeholder={m.auth_password_new_placeholder()}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 				{#if passwordInput.length > 0}
 					<div class="mt-2 space-y-1">
@@ -158,7 +158,7 @@
 					minlength="8"
 					autocomplete="new-password"
 					placeholder={m.auth_confirm_password_placeholder()}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
 

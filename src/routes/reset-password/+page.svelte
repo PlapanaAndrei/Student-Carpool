@@ -14,8 +14,8 @@
 	let strength = $derived(evaluatePasswordStrength(password));
 </script>
 
-<div class="max-w-md mx-auto py-8">
-	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8">
+<div class="max-w-md mx-auto py-2 sm:py-8">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
 		{#if !data.valid}
 			<div class="text-center space-y-4">
 				<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.auth_reset_invalid_title()}</h1>
@@ -34,7 +34,7 @@
 			</div>
 
 			{#if form?.error}
-				<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+				<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
 					{form.error}
 				</div>
 			{/if}
@@ -60,7 +60,7 @@
 						<button
 							type="button"
 							onclick={() => (showPassword = !showPassword)}
-							class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+							class="text-xs font-medium px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 						>
 							{showPassword ? m.auth_hide() : m.auth_show()}
 						</button>
@@ -74,7 +74,7 @@
 						autocomplete="new-password"
 						bind:value={password}
 						placeholder={m.auth_password_new_placeholder()}
-						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 					{#if password.length > 0}
 						<div class="mt-2 space-y-1">
@@ -110,7 +110,7 @@
 						minlength="8"
 						autocomplete="new-password"
 						placeholder={m.auth_confirm_password_placeholder()}
-						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 				</div>
 

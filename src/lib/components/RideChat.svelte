@@ -532,14 +532,14 @@
 
 <div class="h-full flex flex-col bg-slate-50/70 dark:bg-black overflow-hidden">
 	<!-- Ride Details Header -->
-	<div class="px-4 py-3 bg-white dark:bg-neutral-950 border-b border-slate-200 dark:border-neutral-800 shrink-0">
+	<div class="px-3.5 sm:px-4 py-2.5 sm:py-3 bg-white dark:bg-neutral-950 border-b border-slate-200 dark:border-neutral-800 shrink-0">
 		<div class="flex items-center justify-between gap-3">
-			<div class="min-w-0">
-				<div class="flex items-center gap-2">
-					<h4 class="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
-						<span class="truncate">{origin}</span>
+			<div class="min-w-0 flex-1">
+				<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+					<h4 class="text-sm font-bold text-slate-900 dark:text-neutral-100 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words min-w-0">
+						<span>{origin}</span>
 						<ArrowRight class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
-						<span class="truncate">{destination}</span>
+						<span>{destination}</span>
 					</h4>
 					{#if realtime.status === 'reconnecting'}
 						<span class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
@@ -585,13 +585,13 @@
 	</div>
 
 	{#if errorMsg}
-		<div class="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 flex items-center justify-between text-xs text-rose-700 dark:text-rose-300 shrink-0">
-			<span>{errorMsg}</span>
+		<div class="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300 shrink-0">
+			<span class="min-w-0 break-words">{errorMsg}</span>
 			<button
 				type="button"
 				onclick={() => (errorMsg = null)}
 				aria-label={m.notif_toast_dismiss()}
-				class="text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 ml-3 p-0.5"
+				class="shrink-0 text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 p-0.5"
 			>
 				<X class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
@@ -603,7 +603,7 @@
 		<div
 			bind:this={messagesContainer}
 			onscroll={handleScroll}
-			class="flex-1 min-h-[20rem] overflow-y-auto overscroll-contain p-4"
+			class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4"
 		>
 			{#if loading}
 				<div class="space-y-3 py-4 animate-pulse" aria-busy="true">
@@ -642,7 +642,7 @@
 						{/if}
 
 						<div
-							class="max-w-[80%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words {isOwn
+							class="max-w-[85%] sm:max-w-[80%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] {isOwn
 								? msg._failed
 									? 'bg-rose-600 text-white rounded-br-sm'
 									: 'bg-blue-600 text-white rounded-br-sm'
@@ -723,13 +723,13 @@
 					rows="1"
 					maxlength={MAX_CHAT_MESSAGE_LENGTH}
 					placeholder={m.chat_input_placeholder()}
-					class="flex-1 resize-none rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="min-w-0 flex-1 resize-none rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				></textarea>
 
 				<button
 					type="submit"
 					disabled={sending || !draft.trim()}
-					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+					class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2.5 sm:py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
 				>
 					<Send class="h-3.5 w-3.5" aria-hidden="true" />
 					{m.chat_send()}

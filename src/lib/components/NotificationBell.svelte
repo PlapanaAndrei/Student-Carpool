@@ -618,9 +618,9 @@
 			role="region"
 			aria-label={m.notif_title()}
 			transition:fly={{ y: reducedMotion ? 0 : -6, duration: reducedMotion ? 0 : 150 }}
-			class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-xl ring-1 ring-black/5 dark:ring-white/5 z-40 overflow-hidden flex flex-col max-h-[calc(100dvh-5.5rem)] sm:max-h-[32rem]"
+			class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 sm:max-w-[calc(100dvw-1.5rem)] rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-xl ring-1 ring-black/5 dark:ring-white/5 z-40 overflow-hidden flex flex-col max-h-[calc(100dvh-5.5rem)] sm:max-h-[min(32rem,calc(100dvh-5.5rem))]"
 		>
-			<div class="px-4 py-3 border-b border-slate-100 dark:border-neutral-800 flex items-center justify-between gap-2 shrink-0">
+			<div class="px-3.5 sm:px-4 py-3 border-b border-slate-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
 				<div class="flex items-center gap-2">
 					<span class="text-xs font-bold text-slate-900 dark:text-neutral-50">
 						{m.notif_title()}

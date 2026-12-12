@@ -141,15 +141,15 @@
 	onclose={handleNativeClose}
 	onpointerdown={handlePointerDown}
 	onpointerup={handlePointerUp}
-	class="m-auto w-[calc(100%-2rem)] {sizeClasses[size]} max-h-[calc(100dvh-2rem)] rounded-2xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 p-0 shadow-2xl overflow-y-auto"
+	class="m-auto w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] {sizeClasses[size]} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] rounded-2xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 p-0 shadow-2xl overflow-y-auto overflow-x-hidden"
 >
-	<div class="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 px-6 py-4">
+	<div class="sticky top-0 z-10 flex items-start justify-between gap-3 sm:gap-4 border-b border-slate-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 px-4 sm:px-6 py-3.5 sm:py-4">
 		<div class="min-w-0">
-			<h1 id={titleId} class="text-base font-bold text-slate-900 dark:text-neutral-50">
+			<h1 id={titleId} class="text-base font-bold text-slate-900 dark:text-neutral-50 break-words">
 				{title}
 			</h1>
 			{#if subtitle}
-				<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{subtitle}</p>
+				<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5 break-words">{subtitle}</p>
 			{/if}
 		</div>
 		<button
@@ -162,12 +162,12 @@
 		</button>
 	</div>
 
-	<div class="px-6 py-5">
+	<div class="px-4 sm:px-6 py-4 sm:py-5">
 		{@render children()}
 	</div>
 
 	{#if footer}
-		<div class="border-t border-slate-100 dark:border-neutral-800 px-6 py-4 flex items-center justify-end gap-2">
+		<div class="border-t border-slate-100 dark:border-neutral-800 px-4 sm:px-6 py-3.5 sm:py-4 flex flex-wrap items-center justify-end gap-2">
 			{@render footer()}
 		</div>
 	{/if}

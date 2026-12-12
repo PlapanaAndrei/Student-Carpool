@@ -61,8 +61,8 @@
 	}
 </script>
 
-<div class="max-w-md mx-auto py-8">
-	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8">
+<div class="max-w-md mx-auto py-2 sm:py-8">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
 		<div class="mb-5">
 			<h1 class="text-xl font-bold text-slate-900 dark:text-neutral-50">{m.auth_login_title()}</h1>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-1">{m.auth_login_subtitle()}</p>
@@ -75,13 +75,13 @@
 		{/if}
 
 		{#if data.bannerError || form?.error || passkeyError}
-			<div class="mb-4 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+			<div class="mb-4 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
 				{passkeyError || form?.error || data.bannerError}
 			</div>
 		{/if}
 
 		{#if form?.magicSent}
-			<div class="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">
+			<div class="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed break-words">
 				{form.message}
 			</div>
 		{/if}
@@ -131,19 +131,19 @@
 						autocomplete="username webauthn"
 						bind:value={emailInput}
 						placeholder={m.auth_email_placeholder()}
-						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 				</div>
 
 				<div>
-					<div class="flex items-center justify-between mb-1.5">
+					<div class="flex items-center justify-between mb-1">
 						<label for="password" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300">
 							{m.auth_password_label()}
 						</label>
 						<button
 							type="button"
 							onclick={() => (showPassword = !showPassword)}
-							class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+							class="text-xs font-medium px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 						>
 							{showPassword ? m.auth_hide() : m.auth_show()}
 						</button>
@@ -155,10 +155,10 @@
 						required
 						autocomplete="current-password"
 						placeholder={m.auth_password_placeholder()}
-						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 					<div class="mt-1.5 text-right">
-						<a href="/forgot-password" class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">
+						<a href="/forgot-password" class="inline-block py-0.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300">
 							{m.auth_forgot_link()}
 						</a>
 					</div>
@@ -197,7 +197,7 @@
 						autocomplete="email"
 						bind:value={emailInput}
 						placeholder={m.auth_email_placeholder()}
-						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 					<p class="mt-1.5 text-[11px] text-slate-400 dark:text-neutral-500">{m.auth_magic_hint()}</p>
 				</div>

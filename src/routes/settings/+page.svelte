@@ -230,23 +230,23 @@
 	</div>
 
 	<!-- Settings navigation tabs -->
-	<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-300 w-fit">
+	<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-300 w-fit max-w-full overflow-x-auto">
 		<a
 			href="/settings"
-			class="px-3.5 py-1.5 rounded-md bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm"
+			class="px-3 sm:px-3.5 py-1.5 rounded-md whitespace-nowrap shrink-0 bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm"
 		>
 			{m.settings_tab_personal()}
 		</a>
 		<a
 			href="/settings/security"
-			class="px-3.5 py-1.5 rounded-md hover:text-slate-900 dark:hover:text-white transition-colors"
+			class="px-3 sm:px-3.5 py-1.5 rounded-md whitespace-nowrap shrink-0 hover:text-slate-900 dark:hover:text-white transition-colors"
 		>
 			{m.settings_tab_security()}
 		</a>
 	</div>
 
 	<!-- Personal Information -->
-	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-5">
+	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-4 sm:p-6 shadow-sm space-y-5">
 		<div>
 			<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.settings_personal_title()}</h2>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_personal_subtitle()}</p>
@@ -286,7 +286,7 @@
 					minlength="2"
 					maxlength="80"
 					value={form?.values?.name ?? data.profile.name}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
 
@@ -301,7 +301,7 @@
 					maxlength="120"
 					value={form?.values?.faculty ?? data.profile.faculty}
 					placeholder={m.auth_faculty_placeholder()}
-					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 			</div>
 
@@ -338,9 +338,9 @@
 	</section>
 
 	<!-- Appearance / Dark Theme -->
-	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-5">
-		<div class="flex items-center justify-between gap-4">
-			<div>
+	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-4 sm:p-6 shadow-sm space-y-5">
+		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+			<div class="min-w-0">
 				<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.settings_theme_title()}</h2>
 				<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_theme_subtitle()}</p>
 			</div>
@@ -355,7 +355,7 @@
 			</div>
 		</div>
 
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2">
 			<button
 				type="button"
 				onclick={() => selectTheme('light')}
@@ -387,13 +387,13 @@
 	</section>
 
 	<!-- Language Preference -->
-	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-4">
+	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-4 sm:p-6 shadow-sm space-y-4">
 		<div>
 			<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.settings_language_title()}</h2>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_language_subtitle()}</p>
 		</div>
 
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2">
 			<button
 				type="button"
 				onclick={() => switchLanguage('en')}
@@ -418,7 +418,7 @@
 	<!-- Notification Preferences -->
 	<section
 		id="notifications"
-		class="scroll-mt-20 bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-5"
+		class="scroll-mt-20 bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-4 sm:p-6 shadow-sm space-y-5"
 	>
 		<div>
 			<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.settings_notif_title()}</h2>
@@ -535,7 +535,7 @@
 								disabled={notifSaving}
 								value={notifPrefs.quietHoursStart}
 								onchange={(e) => patchNotifPrefs({ quietHoursStart: e.currentTarget.value })}
-								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-base sm:text-xs text-slate-900 dark:text-neutral-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 							/>
 						</label>
 						<label class="flex items-center gap-2 text-xs text-slate-600 dark:text-neutral-400">
@@ -545,7 +545,7 @@
 								disabled={notifSaving}
 								value={notifPrefs.quietHoursEnd}
 								onchange={(e) => patchNotifPrefs({ quietHoursEnd: e.currentTarget.value })}
-								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-base sm:text-xs text-slate-900 dark:text-neutral-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 							/>
 						</label>
 					</div>

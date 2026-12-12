@@ -113,7 +113,7 @@
 	popover="manual"
 	role="region"
 	aria-label={m.notif_toast_region_label()}
-	class="toast-popover-host fixed top-[4.5rem] right-3 sm:top-auto sm:bottom-4 sm:right-4 z-50 w-[min(22rem,calc(100vw-1.5rem))] flex flex-col gap-2.5 pointer-events-none"
+	class="toast-popover-host fixed top-[4.5rem] right-3 sm:top-auto sm:bottom-4 sm:right-4 z-50 w-[min(22rem,calc(100dvw-1.5rem))] max-h-[calc(100dvh-5.5rem)] overflow-y-auto flex flex-col gap-2.5 pointer-events-none"
 >
 	{#each toasts as toast (toast.id)}
 		{@const content = formatNotificationContent(toast.item)}

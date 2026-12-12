@@ -273,10 +273,10 @@
 		</a>
 	</div>
 {:else}
-	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[36rem] h-[calc(100vh-11rem)] max-h-[50rem]">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[calc(100dvh-6.5rem)] sm:h-[calc(100dvh-9.5rem)] min-h-[min(22rem,calc(100dvh-6.5rem))] md:min-h-[min(30rem,calc(100dvh-9.5rem))] max-h-[52rem]">
 		<!-- Conversations sidebar -->
 		<aside
-			class="md:col-span-4 border-r border-slate-200 dark:border-neutral-800 flex flex-col min-h-0 {mobileShowThread
+			class="md:col-span-4 md:border-r border-slate-200 dark:border-neutral-800 flex flex-col min-h-0 {mobileShowThread
 				? 'hidden md:flex'
 				: 'flex'}"
 		>
@@ -312,7 +312,7 @@
 				</div>
 
 				<!-- Filter tabs -->
-				<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-0.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-neutral-400">
+				<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-0.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-neutral-400 overflow-x-auto">
 					{#each [
 						{ id: 'all', label: m.chat_filter_all() },
 						{ id: 'unread', label: `${m.chat_filter_unread()}${totalUnread > 0 ? ` (${totalUnread})` : ''}` },
@@ -322,7 +322,7 @@
 						<button
 							type="button"
 							onclick={() => (filter = tab.id as typeof filter)}
-							class="flex-1 py-1 px-1.5 rounded-md truncate transition-colors {filter === tab.id
+							class="shrink-0 whitespace-nowrap py-1 px-2.5 rounded-md transition-colors {filter === tab.id
 								? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm'
 								: 'hover:text-slate-900 dark:hover:text-white'}"
 						>

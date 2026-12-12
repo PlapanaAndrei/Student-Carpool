@@ -2,6 +2,7 @@
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"nav_rides": "Curse",
 	"nav_chat": "Chat",
+	"nav_menu": "Meniu navigare",
 	"nav_login": "Autentificare",
 	"nav_register": "Înregistrare",
 	"nav_settings": "Setări",

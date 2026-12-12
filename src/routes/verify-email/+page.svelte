@@ -8,8 +8,8 @@
 	let sending = $state(false);
 </script>
 
-<div class="max-w-md mx-auto py-10">
-	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8 text-center space-y-4">
+<div class="max-w-md mx-auto py-2 sm:py-10">
+	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8 text-center space-y-4">
 		{#if data.status === 'verified' || data.status === 'already_verified'}
 			<div class="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
 				<Check class="h-5 w-5" aria-hidden="true" />
@@ -80,9 +80,9 @@
 		{/if}
 
 		{#if form?.error}
-			<p class="text-xs text-rose-600 dark:text-rose-400 font-medium">{form.error}</p>
+			<p class="text-xs text-rose-600 dark:text-rose-400 font-medium break-words">{form.error}</p>
 		{:else if form?.message}
-			<p class="text-xs text-emerald-700 dark:text-emerald-400 font-medium">{form.message}</p>
+			<p class="text-xs text-emerald-700 dark:text-emerald-400 font-medium break-words">{form.message}</p>
 		{/if}
 	</div>
 </div>

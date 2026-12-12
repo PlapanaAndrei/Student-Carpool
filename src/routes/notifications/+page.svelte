@@ -393,7 +393,7 @@
 </script>
 
 <div class="max-w-3xl mx-auto space-y-6">
-	<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+	<div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
 		<div>
 			<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.notif_title()}</h1>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-1">{m.notif_subtitle()}</p>
@@ -535,7 +535,7 @@
 											{#if !item.readAt}
 												<span class="h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" aria-hidden="true"></span>
 											{/if}
-											<span class="text-sm font-semibold text-slate-900 dark:text-neutral-100">
+											<span class="text-sm font-semibold text-slate-900 dark:text-neutral-100 break-words">
 												{content.title}
 											</span>
 											<span

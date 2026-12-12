@@ -277,10 +277,10 @@
 
 <div class="space-y-6">
 	<!-- Page Header -->
-	<div class="bg-white dark:bg-neutral-950 p-6 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm">
+	<div class="bg-white dark:bg-neutral-950 p-4 sm:p-6 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm">
 		<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-			<div class="max-w-3xl">
-				<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.rides_title()}</h1>
+			<div class="max-w-3xl min-w-0">
+				<h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.rides_title()}</h1>
 				<p class="text-sm text-slate-600 dark:text-neutral-400 mt-1.5 leading-relaxed">{m.rides_subtitle()}</p>
 			</div>
 
@@ -291,7 +291,7 @@
 						publishError = null;
 						showPublishForm = true;
 					}}
-					class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+					class="shrink-0 self-start sm:self-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
 				>
 					<Plus class="h-3.5 w-3.5" aria-hidden="true" />
 					{m.rides_publish_btn()}
@@ -300,41 +300,41 @@
 		</div>
 
 		<!-- University Hub Selector & Search Bar -->
-		<div class="mt-6 pt-6 border-t border-slate-100 dark:border-neutral-800 space-y-4">
+		<div class="mt-5 sm:mt-6 pt-5 sm:pt-6 border-t border-slate-100 dark:border-neutral-800 space-y-4">
 			{#if activeTab === 'all'}
 				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-					<div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 text-xs font-medium text-slate-600 dark:text-neutral-300">
+					<div class="min-w-0 flex-1 flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 text-xs font-medium text-slate-600 dark:text-neutral-300">
 						<span class="text-slate-400 font-normal shrink-0">{m.rides_university_label()}</span>
 						<button
 							onclick={() => (selectedUniversity = 'all')}
-							class="px-2.5 py-1 rounded-md transition-colors shrink-0 {selectedUniversity === 'all' ? 'bg-blue-600 text-white font-semibold' : 'bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200'}"
+							class="px-2.5 py-1 rounded-md transition-colors shrink-0 whitespace-nowrap {selectedUniversity === 'all' ? 'bg-blue-600 text-white font-semibold' : 'bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200'}"
 						>
 							{m.rides_all_universities({ count: data.rides.length })}
 						</button>
 						{#each activeUniversities as uni (uni.id)}
 							<button
 								onclick={() => (selectedUniversity = uni.id)}
-								class="px-2.5 py-1 rounded-md transition-colors shrink-0 {selectedUniversity === uni.id ? 'bg-blue-600 text-white font-semibold' : 'bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200'}"
+								class="px-2.5 py-1 rounded-md transition-colors shrink-0 whitespace-nowrap {selectedUniversity === uni.id ? 'bg-blue-600 text-white font-semibold' : 'bg-slate-100 dark:bg-neutral-900 hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200'}"
 							>
 								{uni.shortName} ({uni.city})
 							</button>
 						{/each}
 					</div>
 
-					<div class="relative w-full sm:w-64">
-						<Search class="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
+					<div class="relative w-full sm:w-64 shrink-0">
+						<Search class="pointer-events-none absolute left-2.5 top-2.5 sm:top-2 h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
 						<input
 							type="text"
 							bind:value={searchQuery}
 							placeholder={m.rides_search_placeholder()}
-							class="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full pl-8 pr-8 py-1.5 text-base sm:text-xs rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 						{#if searchQuery}
 							<button
 								type="button"
 								onclick={() => (searchQuery = '')}
 								aria-label={m.notif_toast_dismiss()}
-								class="absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 p-0.5"
+								class="absolute right-2 top-2 sm:top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 p-0.5"
 							>
 								<X class="h-3.5 w-3.5" aria-hidden="true" />
 							</button>
@@ -344,23 +344,23 @@
 			{/if}
 
 			<!-- Navigation Tabs -->
-			<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-300 w-fit">
+			<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-300 w-fit max-w-full overflow-x-auto">
 				<button
 					onclick={() => (activeTab = 'all')}
-					class="px-3 py-1.5 rounded-md transition-all {activeTab === 'all' ? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
+					class="px-3 py-1.5 rounded-md transition-all whitespace-nowrap shrink-0 {activeTab === 'all' ? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
 				>
 					{m.rides_tab_available()}
 				</button>
 				{#if data.currentUser}
 					<button
 						onclick={() => (activeTab = 'my-bookings')}
-						class="px-3 py-1.5 rounded-md transition-all {activeTab === 'my-bookings' ? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
+						class="px-3 py-1.5 rounded-md transition-all whitespace-nowrap shrink-0 {activeTab === 'my-bookings' ? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
 					>
 						{m.rides_tab_my_bookings()}
 					</button>
 					<button
 						onclick={() => (activeTab = 'my-rides')}
-						class="px-3 py-1.5 rounded-md transition-all {activeTab === 'my-rides' ? 'bg-white dark:bg-neutral-950 text-blue-700 dark:text-blue-400 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
+						class="px-3 py-1.5 rounded-md transition-all whitespace-nowrap shrink-0 {activeTab === 'my-rides' ? 'bg-white dark:bg-neutral-950 text-blue-700 dark:text-blue-400 shadow-sm' : 'hover:text-slate-900 dark:hover:text-white'}"
 					>
 						{m.rides_tab_my_rides()}
 					</button>
@@ -400,7 +400,7 @@
 							maxlength="120"
 							bind:value={rideOrigin}
 							placeholder={m.rides_publish_origin_placeholder()}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 
@@ -416,7 +416,7 @@
 							maxlength="120"
 							bind:value={rideDestination}
 							placeholder={m.rides_publish_destination_placeholder()}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 				</div>
@@ -433,12 +433,12 @@
 						maxlength="160"
 						bind:value={rideMeetingPoint}
 						placeholder={m.rides_publish_meeting_placeholder()}
-						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 				</div>
 
-				<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-					<div>
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					<div class="sm:col-span-2 min-w-0">
 						<label for="ride-departure" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
 							{m.rides_publish_departure()}
 						</label>
@@ -447,11 +447,11 @@
 							type="datetime-local"
 							required
 							bind:value={rideDeparture}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full max-w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 
-					<div>
+					<div class="min-w-0">
 						<label for="ride-seats" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
 							{m.rides_publish_seats()}
 						</label>
@@ -462,11 +462,11 @@
 							min="1"
 							max="8"
 							bind:value={rideSeats}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 
-					<div>
+					<div class="min-w-0">
 						<label for="ride-price" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
 							{m.rides_publish_price()}
 						</label>
@@ -477,7 +477,7 @@
 							min="0"
 							max="500"
 							bind:value={ridePrice}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 				</div>
@@ -493,7 +493,7 @@
 							maxlength="80"
 							bind:value={rideCarModel}
 							placeholder={m.rides_publish_car_model_placeholder()}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 
@@ -507,7 +507,7 @@
 							maxlength="40"
 							bind:value={rideCarColor}
 							placeholder={m.rides_publish_car_color_placeholder()}
-							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 					</div>
 				</div>
@@ -571,9 +571,9 @@
 				{@const pendingRequests = ride.bookings.filter((b) => b.status === 'pending')}
 
 				<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm overflow-hidden hover:border-slate-300 dark:hover:border-neutral-700 hover:shadow-md transition-all duration-150">
-					<div class="p-5 sm:p-6">
-						<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-							<div class="space-y-1">
+					<div class="p-4 sm:p-6">
+						<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+							<div class="space-y-1 min-w-0">
 								<div class="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-500 dark:text-neutral-400">
 									<span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-900 text-slate-700 dark:text-neutral-200 font-medium border border-slate-200 dark:border-neutral-700">
 										{ride.driverUniversity}
@@ -587,14 +587,14 @@
 									<span>{formatDate(ride.departureAt)}</span>
 								</div>
 
-								<h2 class="text-lg font-bold text-slate-900 dark:text-neutral-50 flex items-center gap-2 pt-1">
+								<h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-neutral-50 flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-1 break-words">
 									<span>{ride.origin}</span>
 									<ArrowRight class="h-4 w-4 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
 									<span>{ride.destination}</span>
 								</h2>
 
-								<p class="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 pt-0.5">
-									<span class="font-medium text-slate-700 dark:text-neutral-300">{m.rides_meeting_point()}</span>
+								<p class="text-xs text-slate-500 dark:text-neutral-400 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 pt-0.5 break-words">
+									<span class="font-medium text-slate-700 dark:text-neutral-300 shrink-0">{m.rides_meeting_point()}</span>
 									<span>{ride.meetingPoint}</span>
 								</p>
 							</div>
@@ -621,19 +621,19 @@
 
 						<!-- Driver details -->
 						<div class="mt-5 pt-4 border-t border-slate-100 dark:border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600 dark:text-neutral-400">
-							<div class="flex items-center gap-3">
-								<div class="w-8 h-8 rounded-full bg-slate-100 dark:bg-neutral-900 text-slate-700 dark:text-neutral-200 font-bold flex items-center justify-center text-xs border border-slate-200 dark:border-neutral-700">
+							<div class="flex items-center gap-3 min-w-0">
+								<div class="w-8 h-8 rounded-full shrink-0 bg-slate-100 dark:bg-neutral-900 text-slate-700 dark:text-neutral-200 font-bold flex items-center justify-center text-xs border border-slate-200 dark:border-neutral-700">
 									{ride.driverName.split(' ').map((n) => n[0]).join('')}
 								</div>
-								<div>
-									<div class="flex items-center gap-2">
-										<span class="font-semibold text-slate-800 dark:text-neutral-100">{ride.driverName}</span>
-										<span class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+								<div class="min-w-0">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="font-semibold text-slate-800 dark:text-neutral-100 truncate">{ride.driverName}</span>
+										<span class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium shrink-0">
 											<Star class="h-3.5 w-3.5 fill-current" aria-hidden="true" />
 											{ride.driverRating}
 										</span>
 									</div>
-									<p class="text-slate-500 dark:text-neutral-400 text-[11px]">{ride.driverFaculty}</p>
+									<p class="text-slate-500 dark:text-neutral-400 text-[11px] break-words">{ride.driverFaculty}</p>
 								</div>
 							</div>
 
@@ -701,9 +701,9 @@
 							</div>
 						{:else}
 							<div class="mt-5 pt-4 border-t border-slate-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-4">
-								<div>
+								<div class="min-w-0">
 									{#if userBooking}
-										<div class="flex items-center gap-2 text-xs">
+										<div class="flex flex-wrap items-center gap-2 text-xs">
 											<span class="font-medium text-slate-700 dark:text-neutral-300">{m.rides_booking_status()}</span>
 											<span class="px-2 py-0.5 rounded font-semibold {userBooking.status === 'accepted' ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300' : userBooking.status === 'pending' ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300' : 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'}">
 												{userBooking.status === 'accepted'
@@ -718,7 +718,7 @@
 									{/if}
 								</div>
 
-								<div class="flex items-center gap-2">
+								<div class="flex flex-wrap items-center gap-2">
 									{#if userBooking && (userBooking.status === 'pending' || userBooking.status === 'accepted')}
 										<a
 											href="/chat?ride={encodeURIComponent(ride.id)}"
