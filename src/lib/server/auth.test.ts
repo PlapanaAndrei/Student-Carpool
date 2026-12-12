@@ -1,4 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+
+vi.mock('./db', () => ({ db: {} }));
+
 import { hashPassword, hashToken, verifyPassword } from './auth';
 
 describe('scrypt password hashing & SHA-256 token hashing', () => {
