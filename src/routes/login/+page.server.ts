@@ -4,16 +4,16 @@ import { sanitizeRedirectPath, validateLoginInput } from '$lib/domain/auth';
 import { DomainError } from '$lib/domain/types';
 import { localizeAuthDomainError } from '$lib/i18n/authErrors';
 import * as m from '$lib/paraglide/messages';
-import { createSession, issueAuthToken, verifyPassword } from '$lib/server/auth';
+import {
+	createSession,
+	getTrustedOrigin,
+	issueAuthToken,
+	verifyPassword
+} from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
 import { sendMagicLinkEmail } from '$lib/server/mailer';
-import {
-	checkRateLimit,
-	consumeRateLimit,
-	recordRateLimitHit,
-	resetRateLimit
-} from '$lib/server/rateLimit';
+import { consumeRateLimit, resetRateLimit } from '$lib/server/rateLimit';
 import type { Actions, PageServerLoad } from './$types';
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -42,10 +42,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 export const actions: Actions = {
 	password: async ({ request, cookies, url, getClientAddress }) => {
 		const ip = getClientAddress();
-		const ipCheck = checkRateLimit(`login:ip:${ip}`, 15, LOGIN_WINDOW_MS);
-		if (!ipCheck.allowed) {
+		// Consume synchronously before DB/scrypt so concurrent bursts cannot bypass limits
+		const ipLimit = consumeRateLimit(`login:ip:${ip}`, 15, LOGIN_WINDOW_MS);
+		if (!ipLimit.allowed) {
 			return fail(429, {
-				error: m.auth_err_rate_limit({ seconds: ipCheck.retryAfterSeconds }),
+				error: m.auth_err_rate_limit({ seconds: ipLimit.retryAfterSeconds }),
 				values: { email: '' }
 			});
 		}
@@ -69,10 +70,10 @@ export const actions: Actions = {
 		}
 
 		const accountKey = `login:email:${validated.email}`;
-		const accountCheck = checkRateLimit(accountKey, 5, LOGIN_WINDOW_MS);
-		if (!accountCheck.allowed) {
+		const accountLimit = consumeRateLimit(accountKey, 5, LOGIN_WINDOW_MS);
+		if (!accountLimit.allowed) {
 			return fail(429, {
-				error: m.auth_err_account_locked({ seconds: accountCheck.retryAfterSeconds }),
+				error: m.auth_err_account_locked({ seconds: accountLimit.retryAfterSeconds }),
 				values
 			});
 		}
@@ -87,8 +88,6 @@ export const actions: Actions = {
 		const valid = await verifyPassword(validated.password, user?.passwordHash ?? null);
 
 		if (!user || !valid) {
-			recordRateLimitHit(`login:ip:${ip}`, LOGIN_WINDOW_MS);
-			recordRateLimitHit(accountKey, LOGIN_WINDOW_MS);
 			return fail(401, {
 				error: m.auth_err_invalid_credentials(),
 				values
@@ -136,7 +135,7 @@ export const actions: Actions = {
 
 			if (user) {
 				const rawToken = await issueAuthToken(user.id, 'magic_link', 15 * 60 * 1000);
-				const magicUrl = `${url.origin}/auth/magic?token=${encodeURIComponent(rawToken)}`;
+				const magicUrl = `${getTrustedOrigin(url)}/auth/magic?token=${encodeURIComponent(rawToken)}`;
 				await sendMagicLinkEmail(user.email, user.name, magicUrl);
 			}
 		}

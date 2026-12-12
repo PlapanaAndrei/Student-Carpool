@@ -12,6 +12,7 @@ import {
 } from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
+import { consumeRateLimit } from '$lib/server/rateLimit';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, setHeaders }) => {
@@ -27,7 +28,15 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request }) => {
+	default: async ({ request, getClientAddress }) => {
+		const ip = getClientAddress();
+		const rl = consumeRateLimit(`reset:ip:${ip}`, 10, 15 * 60 * 1000);
+		if (!rl.allowed) {
+			return fail(429, {
+				error: m.auth_err_rate_limit({ seconds: rl.retryAfterSeconds })
+			});
+		}
+
 		const formData = await request.formData();
 		const token = formData.get('token');
 		const password = formData.get('password');

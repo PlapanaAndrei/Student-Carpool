@@ -5,7 +5,12 @@ import { DomainError } from '$lib/domain/types';
 import { localizeAuthDomainError } from '$lib/i18n/authErrors';
 import * as m from '$lib/paraglide/messages';
 import { resolveUniversityByEmail } from '$lib/domain/university';
-import { createSession, hashPassword, issueAuthToken } from '$lib/server/auth';
+import {
+	createSession,
+	getTrustedOrigin,
+	hashPassword,
+	issueAuthToken
+} from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
 import { sendVerificationEmail } from '$lib/server/mailer';
@@ -78,17 +83,32 @@ export const actions: Actions = {
 		const uni = resolveUniversityByEmail(validated.email);
 		const domain = validated.email.split('@')[1] ?? 'universitate';
 
-		const [created] = await db
-			.insert(appUser)
-			.values({
-				name: validated.name,
-				email: validated.email,
-				passwordHash,
-				faculty: validated.faculty,
-				universityShortName: uni?.shortName ?? domain,
-				universityName: uni?.name ?? domain
-			})
-			.returning({ id: appUser.id });
+		let created: { id: string };
+		try {
+			const [row] = await db
+				.insert(appUser)
+				.values({
+					name: validated.name,
+					email: validated.email,
+					passwordHash,
+					faculty: validated.faculty,
+					universityShortName: uni?.shortName ?? domain,
+					universityName: uni?.name ?? domain
+				})
+				.returning({ id: appUser.id });
+			created = row;
+		} catch (e) {
+			const pgCode = (e as { code?: string; cause?: { code?: string } })?.code ??
+				(e as { cause?: { code?: string } })?.cause?.code;
+			if (pgCode === '23505') {
+				return fail(409, {
+					error: m.auth_err_email_exists(),
+					code: 'EMAIL_EXISTS',
+					values
+				});
+			}
+			throw e;
+		}
 
 		await createSession(created.id, cookies, {
 			userAgent: request.headers.get('user-agent') ?? '',
@@ -96,7 +116,7 @@ export const actions: Actions = {
 		});
 
 		const verifyToken = await issueAuthToken(created.id, 'verify_email', 30 * 60 * 1000);
-		const verifyUrl = `${url.origin}/verify-email?token=${encodeURIComponent(verifyToken)}`;
+		const verifyUrl = `${getTrustedOrigin(url)}/verify-email?token=${encodeURIComponent(verifyToken)}`;
 		await sendVerificationEmail(validated.email, validated.name, verifyUrl);
 
 		throw redirect(303, '/verify-email');

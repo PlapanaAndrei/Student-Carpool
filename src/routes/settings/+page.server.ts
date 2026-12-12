@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { appUser } from '$lib/server/db/schema.carpool';
+import { appUser, ride } from '$lib/server/db/schema.carpool';
 import { getNotificationPreferences } from '$lib/server/notifications/repository';
 import * as m from '$lib/paraglide/messages';
 import type { Actions, PageServerLoad } from './$types';
@@ -56,10 +56,17 @@ export const actions: Actions = {
 			});
 		}
 
-		await db
-			.update(appUser)
-			.set({ name, faculty })
-			.where(eq(appUser.id, locals.user.id));
+		await db.transaction(async (tx) => {
+			await tx
+				.update(appUser)
+				.set({ name, faculty })
+				.where(eq(appUser.id, locals.user!.id));
+
+			await tx
+				.update(ride)
+				.set({ driverFaculty: faculty })
+				.where(and(eq(ride.driverId, locals.user!.id), eq(ride.status, 'open')));
+		});
 
 		return { saved: true };
 	}

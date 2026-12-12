@@ -5,11 +5,24 @@ import { appUser, ride } from '$lib/server/db/schema.carpool';
 import { validateCreateRideInput } from '$lib/domain/ride';
 import { DomainError } from '$lib/domain/types';
 import { resolveUniversityByEmail } from '$lib/domain/university';
+import { consumeRateLimit } from '$lib/server/rateLimit';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!locals.user) {
 		throw error(401, 'Authentication required');
+	}
+
+	const rl = consumeRateLimit(`ride:create:${locals.user.id}`, 15, 15 * 60_000);
+	if (!rl.allowed) {
+		return json(
+			{
+				error: 'RATE_LIMITED',
+				message: 'Too many rides published recently. Please try again shortly.',
+				retryAfterSeconds: rl.retryAfterSeconds
+			},
+			{ status: 429 }
+		);
 	}
 
 	const body = await request.json().catch(() => null);

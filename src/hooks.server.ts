@@ -28,8 +28,14 @@ const handleSession: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE_NAME);
 	if (token) {
 		const ctx = await getSessionContext(token);
-		event.locals.user = ctx?.user;
-		event.locals.sessionId = ctx?.sessionId;
+		if (ctx) {
+			event.locals.user = ctx.user;
+			event.locals.sessionId = ctx.sessionId;
+		} else {
+			event.cookies.delete(SESSION_COOKIE_NAME, { path: '/' });
+			event.locals.user = undefined;
+			event.locals.sessionId = undefined;
+		}
 	} else {
 		event.locals.user = undefined;
 		event.locals.sessionId = undefined;

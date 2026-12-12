@@ -1,13 +1,13 @@
 import { json, error } from '@sveltejs/kit';
+import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '$lib/server/db';
-import { booking } from '$lib/server/db/schema.carpool';
+import { booking, ride } from '$lib/server/db/schema.carpool';
 import { cancelBooking } from '$lib/domain/booking';
-import { DomainError } from '$lib/domain/types';
-import { loadRide } from '$lib/server/rideRepository';
+import { DomainError, type Ride } from '$lib/domain/types';
 import { realtimeHub } from '$lib/server/realtime/hub';
 import { notifyBookingCancelled } from '$lib/server/notifications/triggers';
 import { markBookingNotificationActioned } from '$lib/server/notifications/repository';
-import { eq, and, inArray } from 'drizzle-orm';
+import { consumeRateLimit } from '$lib/server/rateLimit';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, locals }) => {
@@ -15,57 +15,118 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		throw error(401, 'Authentication required');
 	}
 
-	const current = await loadRide(params.id);
-	if (!current) {
-		throw error(404, 'Ride not found');
+	const rl = consumeRateLimit(`cancel:user:${locals.user.id}`, 20, 10 * 60_000);
+	if (!rl.allowed) {
+		return json(
+			{
+				error: 'RATE_LIMITED',
+				message: 'Too many cancellation requests. Please try again shortly.',
+				retryAfterSeconds: rl.retryAfterSeconds
+			},
+			{ status: 429 }
+		);
 	}
 
+	const userId = locals.user.id;
+	const userName = locals.user.name;
+
+	let result: {
+		updated: typeof booking.$inferSelect;
+		driverId: string;
+		origin: string;
+		destination: string;
+	};
+
 	try {
-		cancelBooking(current, locals.user.id);
+		result = await db.transaction(async (tx) => {
+			const [lockedRide] = await tx
+				.select()
+				.from(ride)
+				.where(eq(ride.id, params.id))
+				.for('update');
+
+			if (!lockedRide) {
+				throw new DomainError('RIDE_NOT_FOUND', 'Ride not found');
+			}
+
+			const existingBookings = await tx
+				.select({
+					id: booking.id,
+					passengerId: booking.passengerId,
+					status: booking.status
+				})
+				.from(booking)
+				.where(eq(booking.rideId, params.id));
+
+			const domainRide: Ride = {
+				id: lockedRide.id,
+				driverId: lockedRide.driverId,
+				origin: lockedRide.origin,
+				destination: lockedRide.destination,
+				departureAt: lockedRide.departureAt,
+				totalSeats: lockedRide.totalSeats,
+				pricePerSeat: lockedRide.pricePerSeat,
+				status: lockedRide.status,
+				bookings: existingBookings
+			};
+
+			cancelBooking(domainRide, userId);
+
+			const [updated] = await tx
+				.update(booking)
+				.set({ status: 'cancelled' })
+				.where(
+					and(
+						eq(booking.rideId, params.id),
+						eq(booking.passengerId, userId),
+						inArray(booking.status, ['pending', 'accepted'])
+					)
+				)
+				.returning();
+
+			if (!updated) {
+				throw new DomainError('BOOKING_NOT_FOUND', 'Active booking not found');
+			}
+
+			return {
+				updated,
+				driverId: lockedRide.driverId,
+				origin: lockedRide.origin,
+				destination: lockedRide.destination
+			};
+		});
 	} catch (e) {
 		if (e instanceof DomainError) {
+			if (e.code === 'RIDE_NOT_FOUND') {
+				throw error(404, 'Ride not found');
+			}
 			return json({ error: e.code, message: e.message }, { status: 409 });
 		}
 		throw e;
 	}
 
-	const [updated] = await db
-		.update(booking)
-		.set({ status: 'cancelled' })
-		.where(
-			and(
-				eq(booking.rideId, params.id),
-				eq(booking.passengerId, locals.user.id),
-				inArray(booking.status, ['pending', 'accepted'])
-			)
-		)
-		.returning();
-
-	if (!updated) {
-		throw error(404, 'Booking not found');
-	}
-
-	realtimeHub.disconnectUserFromRide(params.id, locals.user.id);
-	realtimeHub.publishBookingUpdated(
-		{
-			rideId: params.id,
-			bookingId: updated.id,
-			action: 'cancelled',
-			passengerId: locals.user.id
-		},
-		[current.driverId, locals.user.id]
-	);
+	realtimeHub.disconnectUserFromRide(params.id, userId);
 
 	await Promise.all([
 		notifyBookingCancelled({
-			driverId: current.driverId,
-			passengerName: locals.user.name,
+			driverId: result.driverId,
+			passengerName: userName,
 			rideId: params.id,
-			origin: current.origin,
-			destination: current.destination
+			origin: result.origin,
+			destination: result.destination
 		}),
-		markBookingNotificationActioned(current.driverId, updated.id, 'cancelled', params.id)
+		markBookingNotificationActioned(result.driverId, result.updated.id, 'cancelled', params.id)
 	]);
 
-	return json(updated, { status: 200 });
+	realtimeHub.publishBookingUpdated(
+		{
+			rideId: params.id,
+			bookingId: result.updated.id,
+			action: 'cancelled',
+			passengerId: userId
+		},
+		[result.driverId, userId]
+	);
+
+	return json(result.updated, { status: 200 });
 };

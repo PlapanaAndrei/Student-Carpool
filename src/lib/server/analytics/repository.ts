@@ -32,8 +32,10 @@ async function queryWindow(params: {
 	start: Date | null;
 	end: Date | null;
 	rideIdsFromUserBookings: string[];
+	allDrivenRideIds: string[];
 }) {
-	const { userId, scope, university, start, end, rideIdsFromUserBookings } = params;
+	const { userId, scope, university, start, end, rideIdsFromUserBookings, allDrivenRideIds } =
+		params;
 
 	const rideConditions = [];
 	if (start) rideConditions.push(gte(ride.createdAt, start));
@@ -68,16 +70,14 @@ async function queryWindow(params: {
 		.where(rideConditions.length > 0 ? and(...rideConditions) : undefined)
 		.orderBy(desc(ride.createdAt));
 
-	const drivenRideIds = rideRows.filter((r) => r.driverId === userId).map((r) => r.id);
-
 	const bookingConditions = [];
 	if (start) bookingConditions.push(gte(booking.createdAt, start));
 	if (end) bookingConditions.push(lt(booking.createdAt, end));
 	if (university) bookingConditions.push(eq(ride.driverUniversity, university));
 	if (scope === 'mine') {
-		if (drivenRideIds.length > 0) {
+		if (allDrivenRideIds.length > 0) {
 			bookingConditions.push(
-				or(eq(booking.passengerId, userId), inArray(booking.rideId, drivenRideIds))
+				or(eq(booking.passengerId, userId), inArray(booking.rideId, allDrivenRideIds))
 			);
 		} else {
 			bookingConditions.push(eq(booking.passengerId, userId));
@@ -118,12 +118,17 @@ export async function loadAnalyticsDataset(params: {
 	const prevWindow = getPreviousRangeWindow(range, now);
 
 	let rideIdsFromUserBookings: string[] = [];
+	let allDrivenRideIds: string[] = [];
 	if (scope === 'mine') {
-		const myBookings = await db
-			.select({ rideId: booking.rideId })
-			.from(booking)
-			.where(eq(booking.passengerId, userId));
+		const [myBookings, myDriven] = await Promise.all([
+			db
+				.select({ rideId: booking.rideId })
+				.from(booking)
+				.where(and(eq(booking.passengerId, userId), inArray(booking.status, ['pending', 'accepted']))),
+			db.select({ id: ride.id }).from(ride).where(eq(ride.driverId, userId))
+		]);
 		rideIdsFromUserBookings = Array.from(new Set(myBookings.map((b) => b.rideId)));
+		allDrivenRideIds = myDriven.map((r) => r.id);
 	}
 
 	const [current, previous, uniRows] = await Promise.all([
@@ -133,7 +138,8 @@ export async function loadAnalyticsDataset(params: {
 			university,
 			start: startDate,
 			end: null,
-			rideIdsFromUserBookings
+			rideIdsFromUserBookings,
+			allDrivenRideIds
 		}),
 		prevWindow
 			? queryWindow({
@@ -142,7 +148,8 @@ export async function loadAnalyticsDataset(params: {
 					university,
 					start: prevWindow.start,
 					end: prevWindow.end,
-					rideIdsFromUserBookings
+					rideIdsFromUserBookings,
+					allDrivenRideIds
 				})
 			: Promise.resolve(null),
 		db.selectDistinct({ university: ride.driverUniversity }).from(ride)

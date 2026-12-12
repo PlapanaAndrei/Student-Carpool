@@ -13,18 +13,26 @@ function parseDataset(raw: string | null): ExportDataset {
 	return 'summary';
 }
 
+function maskNameForPlatformScope(name: string, ownerId: string, viewerId: string, scope: string): string {
+	if (scope === 'mine' || ownerId === viewerId) return name;
+	const parts = name.trim().split(/\s+/).filter(Boolean);
+	if (parts.length === 0) return 'Student';
+	return parts.map((p) => `${p[0]?.toUpperCase() ?? ''}.`).join(' ');
+}
+
 export const GET: RequestHandler = async ({ locals, url }) => {
 	if (!locals.user) {
 		throw error(401, 'Authentication required');
 	}
 
+	const viewerId = locals.user.id;
 	const range = parseAnalyticsRange(url.searchParams.get('range'));
 	const scope = parseAnalyticsScope(url.searchParams.get('scope'));
 	const dataset = parseDataset(url.searchParams.get('dataset'));
 	const university = url.searchParams.get('university');
 
 	const data = await loadAnalyticsDataset({
-		userId: locals.user.id,
+		userId: viewerId,
 		range,
 		scope,
 		university
@@ -47,7 +55,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			],
 			data.rides.map((r) => [
 				r.id,
-				r.driverName,
+				maskNameForPlatformScope(r.driverName, r.driverId, viewerId, scope),
 				r.driverUniversity,
 				r.origin,
 				r.destination,
@@ -73,7 +81,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 			data.bookings.map((b) => [
 				b.id,
 				b.rideId,
-				b.passengerName,
+				maskNameForPlatformScope(b.passengerName, b.passengerId, viewerId, scope),
 				b.origin,
 				b.destination,
 				b.pricePerSeat,

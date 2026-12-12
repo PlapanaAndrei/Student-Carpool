@@ -34,7 +34,7 @@ export const DELETE: RequestHandler = async ({ locals, request, cookies }) => {
 	if (typeof sessionId === 'string' && sessionId.trim()) {
 		const ok = await revokeUserSessionById(locals.user.id, sessionId.trim());
 		if (!ok) {
-			return json({ error: 'NOT_FOUND', message: 'Sesiunea nu a fost găsită.' }, { status: 404 });
+			return json({ error: 'SESSION_NOT_FOUND', message: 'Session not found.' }, { status: 404 });
 		}
 		if (sessionId.trim() === locals.sessionId) {
 			cookies.delete(SESSION_COOKIE_NAME, { path: '/' });

@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { issueAuthToken } from '$lib/server/auth';
+import { getTrustedOrigin, issueAuthToken } from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
 import { sendPasswordResetEmail } from '$lib/server/mailer';
@@ -43,7 +43,7 @@ export const actions: Actions = {
 
 			if (user) {
 				const rawToken = await issueAuthToken(user.id, 'reset_password', 30 * 60 * 1000);
-				const resetUrl = `${url.origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
+				const resetUrl = `${getTrustedOrigin(url)}/reset-password?token=${encodeURIComponent(rawToken)}`;
 				await sendPasswordResetEmail(user.email, user.name, resetUrl);
 			}
 		}

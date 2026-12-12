@@ -16,6 +16,7 @@ import {
 } from '$lib/server/chat/repository';
 import { realtimeHub } from '$lib/server/realtime/hub';
 import { notifyChatMessage } from '$lib/server/notifications/triggers';
+import { consumeRateLimit } from '$lib/server/rateLimit';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, url, locals }) => {
@@ -58,6 +59,18 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 		throw error(401, 'Authentication required');
 	}
 
+	const rl = consumeRateLimit(`chat:msg:${locals.user.id}`, 60, 60_000);
+	if (!rl.allowed) {
+		return json(
+			{
+				error: 'RATE_LIMITED',
+				message: 'Too many messages sent. Please wait a moment.',
+				retryAfterSeconds: rl.retryAfterSeconds
+			},
+			{ status: 429 }
+		);
+	}
+
 	const ride = await loadRide(params.id);
 	if (!ride) {
 		throw error(404, 'Ride not found');
@@ -93,14 +106,25 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 			? rawClientId.trim()
 			: undefined;
 
-	const { _deduplicated, ...saved } = await saveRideMessage({
-		rideId: params.id,
-		senderId: locals.user.id,
-		senderName: locals.user.name,
-		senderRole: resolveSenderRole(ride, locals.user.id),
-		content,
-		...(clientId ? { clientId } : {})
-	});
+	let savedResult: Awaited<ReturnType<typeof saveRideMessage>>;
+	try {
+		savedResult = await saveRideMessage({
+			rideId: params.id,
+			senderId: locals.user.id,
+			senderName: locals.user.name,
+			senderRole: resolveSenderRole(ride, locals.user.id),
+			content,
+			...(clientId ? { clientId } : {})
+		});
+	} catch (e) {
+		const pgCode = (e as { code?: string; cause?: { code?: string } })?.code ??
+			(e as { cause?: { code?: string } })?.cause?.code;
+		if (pgCode === '23503') {
+			throw error(404, 'Ride not found');
+		}
+		throw e;
+	}
+	const { _deduplicated, ...saved } = savedResult;
 
 	if (!_deduplicated) {
 		const participants = getRideChatParticipantIds(ride);

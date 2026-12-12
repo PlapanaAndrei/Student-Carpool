@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { consumeAuthToken, issueAuthToken } from '$lib/server/auth';
+import { consumeAuthToken, getTrustedOrigin, issueAuthToken } from '$lib/server/auth';
 import { db } from '$lib/server/db';
 import { appUser } from '$lib/server/db/schema.carpool';
 import { sendVerificationEmail } from '$lib/server/mailer';
@@ -27,10 +27,15 @@ export const load: PageServerLoad = async ({ url, locals, setHeaders }) => {
 		};
 	}
 
+	const verifiedAt = new Date();
 	await db
 		.update(appUser)
-		.set({ emailVerifiedAt: new Date() })
+		.set({ emailVerifiedAt: verifiedAt })
 		.where(eq(appUser.id, consumed.userId));
+
+	if (locals.user && locals.user.id === consumed.userId) {
+		locals.user.emailVerifiedAt = verifiedAt.toISOString();
+	}
 
 	return {
 		status: 'verified' as const,
@@ -55,7 +60,7 @@ export const actions: Actions = {
 		}
 
 		const rawToken = await issueAuthToken(locals.user.id, 'verify_email', 30 * 60 * 1000);
-		const verifyUrl = `${url.origin}/verify-email?token=${encodeURIComponent(rawToken)}`;
+		const verifyUrl = `${getTrustedOrigin(url)}/verify-email?token=${encodeURIComponent(rawToken)}`;
 		await sendVerificationEmail(locals.user.email, locals.user.name, verifyUrl);
 
 		return {

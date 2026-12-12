@@ -8,7 +8,11 @@ export const POST: RequestHandler = async ({ request, url, getClientAddress }) =
 	const rl = consumeRateLimit(`passkey:opts:${ip}`, 20, 15 * 60 * 1000);
 	if (!rl.allowed) {
 		return json(
-			{ error: 'RATE_LIMITED', message: `Prea multe încercări. Încearcă din nou în ${rl.retryAfterSeconds}s.` },
+			{
+				error: 'RATE_LIMITED',
+				retryAfterSeconds: rl.retryAfterSeconds,
+				message: `Too many attempts. Try again in ${rl.retryAfterSeconds}s.`
+			},
 			{ status: 429 }
 		);
 	}
