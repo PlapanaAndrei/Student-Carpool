@@ -9,7 +9,7 @@ export type NotificationType =
 
 export type NotificationCategory = 'booking' | 'chat' | 'system';
 
-export type NotificationFilter = 'all' | 'unread' | NotificationCategory;
+export type NotificationFilter = 'all' | 'unread' | 'reminder' | NotificationCategory;
 
 export interface NotificationMetadata {
 	actorName?: string;
@@ -19,7 +19,7 @@ export interface NotificationMetadata {
 	bookingId?: string;
 	messageCount?: number;
 	minutesBefore?: number;
-	actionStatus?: 'accepted' | 'rejected';
+	actionStatus?: 'accepted' | 'rejected' | 'cancelled';
 }
 
 export interface NotificationItem {
@@ -73,9 +73,31 @@ function toMinutesOfDay(clock: string): number {
 	return Number(match[1]) * 60 + Number(match[2]);
 }
 
+export const DEFAULT_QUIET_HOURS_TIMEZONE = 'Europe/Bucharest';
+
+function getMinutesOfDayInTimezone(now: Date, timeZone: string): number {
+	try {
+		const parts = new Intl.DateTimeFormat('en-GB', {
+			timeZone,
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23'
+		}).formatToParts(now);
+		const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+		const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+		if (Number.isFinite(hour) && Number.isFinite(minute)) {
+			return (hour % 24) * 60 + minute;
+		}
+	} catch {
+		// Fall back to runtime local clock if ICU timezone is unavailable
+	}
+	return now.getHours() * 60 + now.getMinutes();
+}
+
 export function isWithinQuietHours(
 	now: Date,
-	prefs: Pick<NotificationPreferences, 'quietHoursEnabled' | 'quietHoursStart' | 'quietHoursEnd'>
+	prefs: Pick<NotificationPreferences, 'quietHoursEnabled' | 'quietHoursStart' | 'quietHoursEnd'>,
+	timeZone: string = DEFAULT_QUIET_HOURS_TIMEZONE
 ): boolean {
 	if (!prefs.quietHoursEnabled) return false;
 	if (!isValidClockTime(prefs.quietHoursStart) || !isValidClockTime(prefs.quietHoursEnd)) {
@@ -86,13 +108,45 @@ export function isWithinQuietHours(
 	const end = toMinutesOfDay(prefs.quietHoursEnd);
 	if (start === end) return false;
 
-	const current = now.getHours() * 60 + now.getMinutes();
+	const current = getMinutesOfDayInTimezone(now, timeZone);
 
 	if (start < end) {
 		return current >= start && current < end;
 	}
 	// Overnight window (e.g. 23:00 -> 07:00)
 	return current >= start || current < end;
+}
+
+const PRIVATE_HOST_PATTERNS = [
+	/^localhost$/i,
+	/\.localhost$/i,
+	/\.local$/i,
+	/\.internal$/i,
+	/^127\./,
+	/^10\./,
+	/^192\.168\./,
+	/^169\.254\./,
+	/^0\./,
+	/^172\.(1[6-9]|2\d|3[0-1])\./,
+	/^\[?::1\]?$/,
+	/^\[?fc[0-9a-f]{2}:/i,
+	/^\[?fd[0-9a-f]{2}:/i,
+	/^\[?fe80:/i
+];
+
+export function isValidWebPushEndpoint(endpoint: string): boolean {
+	if (!endpoint || endpoint.length > 2048) return false;
+	let parsed: URL;
+	try {
+		parsed = new URL(endpoint);
+	} catch {
+		return false;
+	}
+	if (parsed.protocol !== 'https:') return false;
+	if (parsed.username || parsed.password) return false;
+	const host = parsed.hostname.toLowerCase();
+	if (!host || !host.includes('.')) return false;
+	return !PRIVATE_HOST_PATTERNS.some((re) => re.test(host));
 }
 
 export function isUrgentNotification(type: NotificationType): boolean {
@@ -189,7 +243,10 @@ export function filterNotifications(
 			return items;
 		case 'unread':
 			return items.filter((item) => item.readAt === null);
+		case 'reminder':
+			return items.filter((item) => item.type === 'ride_reminder');
 		case 'booking':
+			return items.filter((item) => item.category === 'booking' && item.type !== 'ride_reminder');
 		case 'chat':
 		case 'system':
 			return items.filter((item) => item.category === filter);

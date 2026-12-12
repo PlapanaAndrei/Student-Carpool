@@ -23,6 +23,7 @@
 	let busy = $state(false);
 	let menuRef = $state<HTMLDivElement | null>(null);
 	let unreadCount = $state(0);
+	let currentUserId = $derived(data.currentUser?.id ?? null);
 
 	$effect(() => {
 		theme.init();
@@ -44,6 +45,25 @@
 	async function handleLogout() {
 		busy = true;
 		try {
+			// Unsubscribe this browser's Web Push endpoint before signing out (protects shared devices)
+			if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+				try {
+					const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+					const sub = await reg?.pushManager.getSubscription();
+					if (sub) {
+						const endpoint = sub.endpoint;
+						await sub.unsubscribe().catch(() => {});
+						await fetch('/api/notifications/push', {
+							method: 'DELETE',
+							headers: { 'Content-Type': 'application/json' },
+							body: JSON.stringify({ endpoint })
+						}).catch(() => {});
+					}
+				} catch {
+					// Best-effort cleanup
+				}
+			}
+
 			await fetch('/api/session', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
@@ -59,7 +79,7 @@
 
 	// Single authenticated Socket.IO connection per browser tab
 	$effect(() => {
-		const userId = data.currentUser?.id;
+		const userId = currentUserId;
 		if (!userId) {
 			unreadCount = 0;
 			realtime.disconnect();
@@ -210,11 +230,12 @@
 					{/snippet}
 				</Switch>
 
-				{#if data.currentUser}
+				{#if currentUserId}
 					<NotificationBell
-						userId={data.currentUser.id}
+						userId={currentUserId}
 						initialItems={data.initialNotifications}
 						initialUnreadCount={data.initialNotificationUnreadCount}
+						pushEnabled={data.initialPushEnabled}
 					/>
 				{/if}
 

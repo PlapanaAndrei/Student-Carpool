@@ -5,6 +5,15 @@ export interface MailDeliveryResult {
 	mode: 'smtp' | 'console';
 }
 
+function escapeHtml(value: string): string {
+	return value
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
 async function sendMail(params: {
 	to: string;
 	subject: string;
@@ -40,32 +49,37 @@ async function sendMail(params: {
 }
 
 export async function sendVerificationEmail(to: string, name: string, verifyUrl: string) {
+	const safeName = escapeHtml(name);
+	const safeUrl = escapeHtml(verifyUrl);
 	return sendMail({
 		to,
 		subject: 'Confirmă adresa ta instituțională — StudentCarpool',
 		text: `Salut ${name},\n\nConfirmă-ți adresa de e-mail instituțională accesând link-ul de mai jos (valabil 30 de minute):\n${verifyUrl}\n\nDacă nu ai creat acest cont, poți ignora mesajul.`,
-		html: `<p>Salut <strong>${name}</strong>,</p><p>Confirmă-ți adresa de e-mail instituțională accesând link-ul de mai jos (valabil 30 de minute):</p><p><a href="${verifyUrl}">${verifyUrl}</a></p>`
+		html: `<p>Salut <strong>${safeName}</strong>,</p><p>Confirmă-ți adresa de e-mail instituțională accesând link-ul de mai jos (valabil 30 de minute):</p><p><a href="${safeUrl}">${safeUrl}</a></p>`
 	});
 }
 
 export async function sendPasswordResetEmail(to: string, name: string, resetUrl: string) {
+	const safeName = escapeHtml(name);
+	const safeUrl = escapeHtml(resetUrl);
 	return sendMail({
 		to,
 		subject: 'Resetare parolă — StudentCarpool',
 		text: `Salut ${name},\n\nAi solicitat resetarea parolei contului tău StudentCarpool. Accesează link-ul de mai jos (valabil 30 de minute, o singură utilizare):\n${resetUrl}\n\nDacă nu ai solicitat această acțiune, ignoră mesajul.`,
-		html: `<p>Salut <strong>${name}</strong>,</p><p>Ai solicitat resetarea parolei contului tău StudentCarpool. Accesează link-ul de mai jos (valabil 30 de minute):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`
+		html: `<p>Salut <strong>${safeName}</strong>,</p><p>Ai solicitat resetarea parolei contului tău StudentCarpool. Accesează link-ul de mai jos (valabil 30 de minute):</p><p><a href="${safeUrl}">${safeUrl}</a></p>`
 	});
 }
 
 export async function sendMagicLinkEmail(to: string, name: string, magicUrl: string) {
+	const safeName = escapeHtml(name);
+	const safeUrl = escapeHtml(magicUrl);
 	return sendMail({
 		to,
 		subject: 'Link de conectare rapidă — StudentCarpool',
 		text: `Salut ${name},\n\nFolosește link-ul de mai jos pentru a te conecta fără parolă în StudentCarpool (valabil 15 minute, o singură utilizare):\n${magicUrl}\n\nDacă nu ai solicitat acest link, ignoră mesajul.`,
-		html: `<p>Salut <strong>${name}</strong>,</p><p>Folosește link-ul de mai jos pentru a te conecta fără parolă (valabil 15 minute):</p><p><a href="${magicUrl}">${magicUrl}</a></p>`
+		html: `<p>Salut <strong>${safeName}</strong>,</p><p>Folosește link-ul de mai jos pentru a te conecta fără parolă în StudentCarpool (valabil 15 minute):</p><p><a href="${safeUrl}">${safeUrl}</a></p>`
 	});
 }
-
 
 export async function sendNotificationAlertEmail(params: {
 	to: string;
@@ -74,17 +88,21 @@ export async function sendNotificationAlertEmail(params: {
 	body: string;
 	actionUrl?: string;
 }) {
-	const baseUrl = env.APP_ORIGIN || 'http://localhost:5173';
+	const baseUrl = env.ORIGIN || env.APP_ORIGIN || 'http://localhost:5173';
 	const fullUrl = params.actionUrl
-		? params.actionUrl.startsWith('http')
+		? params.actionUrl.startsWith('http://') || params.actionUrl.startsWith('https://')
 			? params.actionUrl
-			: `${baseUrl.replace(/\/$/, '')}${params.actionUrl}`
+			: `${baseUrl.replace(/\/$/, '')}${params.actionUrl.startsWith('/') ? params.actionUrl : `/${params.actionUrl}`}`
 		: baseUrl;
+
+	const safeName = escapeHtml(params.name);
+	const safeBody = escapeHtml(params.body);
+	const safeUrl = escapeHtml(fullUrl);
 
 	return sendMail({
 		to: params.to,
 		subject: `${params.title} — StudentCarpool`,
-		text: `Salut ${params.name},\n\n${params.body}\n\nDeschide aplicația: ${fullUrl}`,
-		html: `<p>Salut <strong>${params.name}</strong>,</p><p>${params.body}</p><p><a href="${fullUrl}">Deschide StudentCarpool</a></p>`
+		text: `Hi ${params.name},\n\n${params.body}\n\nOpen StudentCarpool: ${fullUrl}`,
+		html: `<p>Hi <strong>${safeName}</strong>,</p><p>${safeBody}</p><p><a href="${safeUrl}">Open StudentCarpool</a></p>`
 	});
 }

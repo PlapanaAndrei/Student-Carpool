@@ -43,7 +43,7 @@ export async function listRideMessages(
 
 export async function saveRideMessage(
 	input: Omit<RideChatMessage, 'id' | 'createdAt'>
-): Promise<RideChatMessage> {
+): Promise<RideChatMessage & { _deduplicated?: boolean }> {
 	// Idempotency: if a retry arrives with the same (rideId, senderId, clientId), return the existing message
 	if (input.clientId) {
 		const [existing] = await db
@@ -59,7 +59,7 @@ export async function saveRideMessage(
 			.limit(1);
 
 		if (existing) {
-			return toDomainMessage(existing);
+			return { ...toDomainMessage(existing), _deduplicated: true };
 		}
 	}
 
@@ -117,6 +117,12 @@ export async function markRideAsRead(
 		.returning({ readAt: chatReadCursor.readAt });
 
 	const readAtIso = (row?.readAt ?? at ?? new Date()).toISOString();
+	if (recentReadCache.size > 500) {
+		const cutoff = Date.now() - 5000;
+		for (const [k, v] of recentReadCache.entries()) {
+			if (v.ts < cutoff) recentReadCache.delete(k);
+		}
+	}
 	recentReadCache.set(cacheKey, { ts: Date.now(), readAt: readAtIso });
 
 	void markChatNotificationsReadForRide(userId, rideId).catch(() => {});

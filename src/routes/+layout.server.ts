@@ -1,5 +1,6 @@
 import { getUserConversations } from '$lib/server/chat/conversations';
 import {
+	getNotificationPreferences,
 	getUnreadNotificationCount,
 	listUserNotifications
 } from '$lib/server/notifications/repository';
@@ -11,20 +12,24 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 			currentUser: null,
 			initialUnreadCount: 0,
 			initialNotifications: [],
-			initialNotificationUnreadCount: 0
+			initialNotificationUnreadCount: 0,
+			initialPushEnabled: false
 		};
 	}
 
-	const [{ totalUnread }, initialNotifications, initialNotificationUnreadCount] = await Promise.all([
-		getUserConversations(locals.user.id),
-		listUserNotifications(locals.user.id, { limit: 10 }),
-		getUnreadNotificationCount(locals.user.id)
-	]);
+	const [{ totalUnread }, initialNotifications, initialNotificationUnreadCount, notifPrefs] =
+		await Promise.all([
+			getUserConversations(locals.user.id),
+			listUserNotifications(locals.user.id, { limit: 10 }),
+			getUnreadNotificationCount(locals.user.id),
+			getNotificationPreferences(locals.user.id)
+		]);
 
 	return {
 		currentUser: locals.user,
 		initialUnreadCount: totalUnread,
 		initialNotifications,
-		initialNotificationUnreadCount
+		initialNotificationUnreadCount,
+		initialPushEnabled: notifPrefs.pushEnabled
 	};
 };

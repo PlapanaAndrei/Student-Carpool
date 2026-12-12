@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import {
 	getUnreadNotificationCount,
-	listUserNotifications
+	listUserNotificationsPage
 } from '$lib/server/notifications/repository';
 import type { PageServerLoad } from './$types';
 
@@ -10,13 +10,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 		throw redirect(303, '/login?redirectTo=/notifications');
 	}
 
-	const [notifications, unreadCount] = await Promise.all([
-		listUserNotifications(locals.user.id, { limit: 60 }),
+	const [{ notifications, hasMore }, unreadCount] = await Promise.all([
+		listUserNotificationsPage(locals.user.id, { limit: 30, offset: 0 }),
 		getUnreadNotificationCount(locals.user.id)
 	]);
 
 	return {
 		notifications,
+		hasMore,
 		unreadCount
 	};
 };

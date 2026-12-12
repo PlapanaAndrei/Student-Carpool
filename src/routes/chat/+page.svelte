@@ -55,6 +55,8 @@
 			conversations = data.conversations;
 			selectedRideId = nextInitialRide;
 			mobileShowThread = Boolean(nextInitialRide);
+		} else if (nextInitialRide && !mobileShowThread) {
+			mobileShowThread = true;
 		}
 	});
 
@@ -89,6 +91,7 @@
 			ssrSeedRideId = null;
 		}
 		selectedRideId = rideId;
+		lastInitialRideId = rideId;
 		mobileShowThread = true;
 		// Optimistically clear unread count for selected conversation only if > 0
 		if (conversations.some((c) => c.rideId === rideId && c.unreadCount > 0)) {

@@ -68,57 +68,62 @@ export async function updateNotificationPreferences(
 	userId: string,
 	patch: Partial<NotificationPreferences>
 ): Promise<NotificationPreferences> {
-	const current = await getNotificationPreferences(userId);
-	const next: NotificationPreferences = {
-		bookingRequests: patch.bookingRequests ?? current.bookingRequests,
-		bookingUpdates: patch.bookingUpdates ?? current.bookingUpdates,
-		chatMessages: patch.chatMessages ?? current.chatMessages,
-		rideReminders: patch.rideReminders ?? current.rideReminders,
-		emailAlerts: patch.emailAlerts ?? current.emailAlerts,
-		pushEnabled: patch.pushEnabled ?? current.pushEnabled,
-		quietHoursEnabled: patch.quietHoursEnabled ?? current.quietHoursEnabled,
-		quietHoursStart:
-			patch.quietHoursStart && isValidClockTime(patch.quietHoursStart)
-				? patch.quietHoursStart
-				: current.quietHoursStart,
-		quietHoursEnd:
-			patch.quietHoursEnd && isValidClockTime(patch.quietHoursEnd)
-				? patch.quietHoursEnd
-				: current.quietHoursEnd
+	const validatedPatch: Partial<typeof notificationPreference.$inferInsert> = {
+		updatedAt: new Date()
 	};
 
-	await db
+	if (typeof patch.bookingRequests === 'boolean') {
+		validatedPatch.bookingRequests = patch.bookingRequests;
+	}
+	if (typeof patch.bookingUpdates === 'boolean') {
+		validatedPatch.bookingUpdates = patch.bookingUpdates;
+	}
+	if (typeof patch.chatMessages === 'boolean') {
+		validatedPatch.chatMessages = patch.chatMessages;
+	}
+	if (typeof patch.rideReminders === 'boolean') {
+		validatedPatch.rideReminders = patch.rideReminders;
+	}
+	if (typeof patch.emailAlerts === 'boolean') {
+		validatedPatch.emailAlerts = patch.emailAlerts;
+	}
+	if (typeof patch.pushEnabled === 'boolean') {
+		validatedPatch.pushEnabled = patch.pushEnabled;
+	}
+	if (typeof patch.quietHoursEnabled === 'boolean') {
+		validatedPatch.quietHoursEnabled = patch.quietHoursEnabled;
+	}
+	if (patch.quietHoursStart && isValidClockTime(patch.quietHoursStart)) {
+		validatedPatch.quietHoursStart = patch.quietHoursStart;
+	}
+	if (patch.quietHoursEnd && isValidClockTime(patch.quietHoursEnd)) {
+		validatedPatch.quietHoursEnd = patch.quietHoursEnd;
+	}
+
+	const [row] = await db
 		.insert(notificationPreference)
 		.values({
 			userId,
-			bookingRequests: next.bookingRequests,
-			bookingUpdates: next.bookingUpdates,
-			chatMessages: next.chatMessages,
-			rideReminders: next.rideReminders,
-			emailAlerts: next.emailAlerts,
-			pushEnabled: next.pushEnabled,
-			quietHoursEnabled: next.quietHoursEnabled,
-			quietHoursStart: next.quietHoursStart,
-			quietHoursEnd: next.quietHoursEnd,
-			updatedAt: new Date()
+			...DEFAULT_NOTIFICATION_PREFERENCES,
+			...validatedPatch
 		})
 		.onConflictDoUpdate({
 			target: notificationPreference.userId,
-			set: {
-				bookingRequests: next.bookingRequests,
-				bookingUpdates: next.bookingUpdates,
-				chatMessages: next.chatMessages,
-				rideReminders: next.rideReminders,
-				emailAlerts: next.emailAlerts,
-				pushEnabled: next.pushEnabled,
-				quietHoursEnabled: next.quietHoursEnabled,
-				quietHoursStart: next.quietHoursStart,
-				quietHoursEnd: next.quietHoursEnd,
-				updatedAt: new Date()
-			}
-		});
+			set: validatedPatch
+		})
+		.returning();
 
-	return next;
+	return {
+		bookingRequests: row.bookingRequests,
+		bookingUpdates: row.bookingUpdates,
+		chatMessages: row.chatMessages,
+		rideReminders: row.rideReminders,
+		emailAlerts: row.emailAlerts,
+		pushEnabled: row.pushEnabled,
+		quietHoursEnabled: row.quietHoursEnabled,
+		quietHoursStart: row.quietHoursStart,
+		quietHoursEnd: row.quietHoursEnd
+	};
 }
 
 export async function getUnreadNotificationCount(userId: string): Promise<number> {
@@ -131,15 +136,30 @@ export async function getUnreadNotificationCount(userId: string): Promise<number
 
 export async function listUserNotifications(
 	userId: string,
-	options: { limit?: number; filter?: NotificationFilter } = {}
+	options: { limit?: number; offset?: number; filter?: NotificationFilter } = {}
 ): Promise<NotificationItem[]> {
-	const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
+	const { notifications } = await listUserNotificationsPage(userId, options);
+	return notifications;
+}
+
+export async function listUserNotificationsPage(
+	userId: string,
+	options: { limit?: number; offset?: number; filter?: NotificationFilter } = {}
+): Promise<{ notifications: NotificationItem[]; hasMore: boolean }> {
+	const rawLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit!) : 30;
+	const limit = Math.min(Math.max(rawLimit, 1), 100);
+	const rawOffset = Number.isFinite(options.offset) ? Math.trunc(options.offset!) : 0;
+	const offset = Math.max(rawOffset, 0);
 	const filter = options.filter ?? 'all';
 
 	const conditions = [eq(notification.userId, userId)];
 	if (filter === 'unread') {
 		conditions.push(isNull(notification.readAt));
-	} else if (filter === 'booking' || filter === 'chat' || filter === 'system') {
+	} else if (filter === 'reminder') {
+		conditions.push(eq(notification.type, 'ride_reminder'));
+	} else if (filter === 'booking') {
+		conditions.push(eq(notification.category, 'booking'));
+	} else if (filter === 'chat' || filter === 'system') {
 		conditions.push(eq(notification.category, filter as NotificationCategory));
 	}
 
@@ -147,10 +167,19 @@ export async function listUserNotifications(
 		.select()
 		.from(notification)
 		.where(and(...conditions))
-		.orderBy(desc(notification.createdAt))
-		.limit(limit);
+		.orderBy(desc(notification.createdAt), desc(notification.id))
+		.limit(limit + 1)
+		.offset(offset);
 
-	return rows.map(toNotificationItem);
+	const filteredRows =
+		filter === 'booking' ? rows.filter((r) => r.type !== 'ride_reminder') : rows;
+	const hasMore = filteredRows.length > limit;
+	const sliced = hasMore ? filteredRows.slice(0, limit) : filteredRows;
+
+	return {
+		notifications: sliced.map(toNotificationItem),
+		hasMore
+	};
 }
 
 export interface CreateNotificationInput {
@@ -212,6 +241,7 @@ export async function createNotification(
 				messageCount: nextCount
 			};
 
+			// Atomic guard: only batch into the row if it is still unread (prevents mutating an already-read row)
 			const [updated] = await db
 				.update(notification)
 				.set({
@@ -221,7 +251,7 @@ export async function createNotification(
 					metadata: JSON.stringify(mergedMeta),
 					createdAt: new Date()
 				})
-				.where(eq(notification.id, existingUnreadChat.id))
+				.where(and(eq(notification.id, existingUnreadChat.id), isNull(notification.readAt)))
 				.returning();
 
 			record = updated;
@@ -260,6 +290,7 @@ export async function createNotification(
 	if (prefs.pushEnabled && activeAlert) {
 		void sendWebPushToUser(input.userId, {
 			id: item.id,
+			type: item.type,
 			title: item.title,
 			body: item.body,
 			url: item.link || '/notifications',
@@ -298,16 +329,23 @@ export async function createNotification(
 export async function markBookingNotificationActioned(
 	userId: string,
 	bookingId: string,
-	actionStatus: 'accepted' | 'rejected'
+	actionStatus: 'accepted' | 'rejected' | 'cancelled',
+	rideId?: string
 ): Promise<void> {
+	const conditions = [
+		eq(notification.userId, userId),
+		eq(notification.type, 'booking_requested')
+	];
+	if (rideId) {
+		conditions.push(eq(notification.rideId, rideId));
+	}
+
 	const candidates = await db
 		.select()
 		.from(notification)
-		.where(
-			and(eq(notification.userId, userId), eq(notification.type, 'booking_requested'))
-		)
+		.where(and(...conditions))
 		.orderBy(desc(notification.createdAt))
-		.limit(20);
+		.limit(200);
 
 	const match = candidates.find((row) => {
 		const meta = parseNotificationMetadata(row.metadata);
@@ -380,13 +418,17 @@ export async function markChatNotificationsReadForRide(
 }
 
 export async function markAllNotificationsRead(userId: string): Promise<{ unreadCount: number }> {
-	await db
+	const updated = await db
 		.update(notification)
 		.set({ readAt: new Date() })
-		.where(and(eq(notification.userId, userId), isNull(notification.readAt)));
+		.where(and(eq(notification.userId, userId), isNull(notification.readAt)))
+		.returning({ id: notification.id });
 
-	realtimeHub.publishNotificationCount(userId, 0);
-	return { unreadCount: 0 };
+	const unreadCount = await getUnreadNotificationCount(userId);
+	if (updated.length > 0) {
+		realtimeHub.publishNotificationCount(userId, unreadCount);
+	}
+	return { unreadCount };
 }
 
 export async function deleteNotification(
@@ -405,11 +447,30 @@ export async function deleteNotification(
 	return { deleted: deleted.length > 0, unreadCount };
 }
 
-export async function clearReadNotifications(userId: string): Promise<{ deletedCount: number }> {
+export async function clearReadNotifications(userId: string): Promise<{ deletedCount: number; unreadCount: number }> {
 	const deleted = await db
 		.delete(notification)
 		.where(and(eq(notification.userId, userId), isNotNull(notification.readAt)))
 		.returning({ id: notification.id });
 
-	return { deletedCount: deleted.length };
+	const unreadCount = await getUnreadNotificationCount(userId);
+	if (deleted.length > 0) {
+		realtimeHub.publishNotificationCount(userId, unreadCount);
+	}
+
+	return { deletedCount: deleted.length, unreadCount };
+}
+
+export async function clearAllNotifications(userId: string): Promise<{ deletedCount: number; unreadCount: number }> {
+	const deleted = await db
+		.delete(notification)
+		.where(eq(notification.userId, userId))
+		.returning({ id: notification.id });
+
+	const unreadCount = await getUnreadNotificationCount(userId);
+	if (deleted.length > 0) {
+		realtimeHub.publishNotificationCount(userId, unreadCount);
+	}
+
+	return { deletedCount: deleted.length, unreadCount };
 }

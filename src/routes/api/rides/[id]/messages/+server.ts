@@ -93,7 +93,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 			? rawClientId.trim()
 			: undefined;
 
-	const saved = await saveRideMessage({
+	const { _deduplicated, ...saved } = await saveRideMessage({
 		rideId: params.id,
 		senderId: locals.user.id,
 		senderName: locals.user.name,
@@ -102,27 +102,29 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 		...(clientId ? { clientId } : {})
 	});
 
-	const participants = getRideChatParticipantIds(ride);
-	realtimeHub.publishMessage(params.id, saved, participants);
-	realtimeHub.publishRead(
-		params.id,
-		{ rideId: params.id, userId: locals.user.id, readAt: saved.createdAt },
-		participants
-	);
+	if (!_deduplicated) {
+		const participants = getRideChatParticipantIds(ride);
+		realtimeHub.publishMessage(params.id, saved, participants);
+		realtimeHub.publishRead(
+			params.id,
+			{ rideId: params.id, userId: locals.user.id, readAt: saved.createdAt },
+			participants
+		);
 
-	const offlineRecipients = participants.filter(
-		(uid) => uid !== locals.user!.id && !realtimeHub.isUserOnlineInRide(params.id, uid)
-	);
-	if (offlineRecipients.length > 0) {
-		await notifyChatMessage({
-			recipientIds: offlineRecipients,
-			senderName: locals.user.name,
-			rideId: params.id,
-			origin: ride.origin,
-			destination: ride.destination,
-			content
-		});
+		const offlineRecipients = participants.filter(
+			(uid) => uid !== locals.user!.id && !realtimeHub.isUserOnlineInRide(params.id, uid)
+		);
+		if (offlineRecipients.length > 0) {
+			await notifyChatMessage({
+				recipientIds: offlineRecipients,
+				senderName: locals.user.name,
+				rideId: params.id,
+				origin: ride.origin,
+				destination: ride.destination,
+				content
+			});
+		}
 	}
 
-	return json({ message: saved }, { status: 201 });
+	return json({ message: saved }, { status: _deduplicated ? 200 : 201 });
 };

@@ -7,7 +7,7 @@ import { loadRide } from '$lib/server/rideRepository';
 import { realtimeHub } from '$lib/server/realtime/hub';
 import { notifyBookingDecision } from '$lib/server/notifications/triggers';
 import { markBookingNotificationActioned } from '$lib/server/notifications/repository';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, request, locals }) => {
@@ -46,14 +46,18 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 	}
 
 	const newStatus = body.decision === 'accept' ? 'accepted' : 'rejected';
+	// Atomic pending guard prevents duplicate/conflicting notifications on concurrent clicks
 	const [updated] = await db
 		.update(booking)
 		.set({ status: newStatus })
-		.where(eq(booking.id, bookingId))
+		.where(and(eq(booking.id, bookingId), eq(booking.status, 'pending')))
 		.returning();
 
 	if (!updated) {
-		throw error(404, 'Booking could not be updated');
+		return json(
+			{ error: 'BOOKING_ALREADY_PROCESSED', message: 'Booking has already been processed.' },
+			{ status: 409 }
+		);
 	}
 
 	if (newStatus === 'rejected') {
@@ -79,7 +83,7 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
 			destination: currentRide.destination,
 			decision: newStatus
 		}),
-		markBookingNotificationActioned(locals.user.id, updated.id, newStatus)
+		markBookingNotificationActioned(locals.user.id, updated.id, newStatus, targetBooking.rideId)
 	]);
 
 	return json(updated, { status: 200 });

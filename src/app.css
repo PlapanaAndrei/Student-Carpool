@@ -64,10 +64,32 @@ dialog[open]:where(:not([data-closing])) {
 	}
 }
 
+/* Top-layer manual popover container for live toast notifications */
+.toast-popover-host[popover] {
+	inset: unset;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	overflow: visible;
+	opacity: 0;
+	transition: opacity 0.16s ease-out, display 0.16s ease-out, overlay 0.16s ease-out;
+	transition-behavior: allow-discrete;
+}
+
+.toast-popover-host[popover]:is(:popover-open, .\:popover-open) {
+	opacity: 1;
+
+	@starting-style {
+		opacity: 0;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	dialog,
-	dialog::backdrop {
-		transition-duration: 0.1s;
+	dialog::backdrop,
+	.toast-popover-host[popover] {
+		transition-duration: 0.01ms !important;
 	}
 }
 

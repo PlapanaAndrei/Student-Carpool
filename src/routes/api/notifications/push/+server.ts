@@ -1,4 +1,5 @@
 import { json, error } from '@sveltejs/kit';
+import { isValidWebPushEndpoint } from '$lib/domain/notifications';
 import {
 	getVapidPublicKey,
 	isWebPushConfigured,
@@ -29,7 +30,13 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 	const p256dh = typeof body?.keys?.p256dh === 'string' ? body.keys.p256dh.trim() : '';
 	const auth = typeof body?.keys?.auth === 'string' ? body.keys.auth.trim() : '';
 
-	if (!endpoint || !p256dh || !auth) {
+	if (
+		!isValidWebPushEndpoint(endpoint) ||
+		!p256dh ||
+		p256dh.length > 256 ||
+		!auth ||
+		auth.length > 256
+	) {
 		throw error(400, 'Invalid push subscription payload');
 	}
 
@@ -51,9 +58,18 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
 	}
 
 	const body = await request.json().catch(() => ({}));
-	const endpoint = typeof body?.endpoint === 'string' ? body.endpoint.trim() : undefined;
+	const endpoint = typeof body?.endpoint === 'string' && body.endpoint.trim()
+		? body.endpoint.trim()
+		: undefined;
+	const disableAll = body?.disableAll === true || !endpoint;
 
-	await removePushSubscription(locals.user.id, endpoint);
-	const preferences = await updateNotificationPreferences(locals.user.id, { pushEnabled: false });
-	return json({ subscribed: false, preferences });
+	const hasRemaining = await removePushSubscription(
+		locals.user.id,
+		disableAll ? undefined : endpoint
+	);
+	const preferences = disableAll || !hasRemaining
+		? await updateNotificationPreferences(locals.user.id, { pushEnabled: false })
+		: undefined;
+
+	return json({ subscribed: hasRemaining && !disableAll, preferences });
 };

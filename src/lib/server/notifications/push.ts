@@ -1,9 +1,11 @@
 import * as webpush from 'web-push';
 import { env } from '$env/dynamic/private';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { isValidWebPushEndpoint, type NotificationType } from '$lib/domain/notifications';
 import { db } from '$lib/server/db';
 import { pushSubscription } from '$lib/server/db/schema.carpool';
 
+const MAX_SUBSCRIPTIONS_PER_USER = 10;
 let vapidInitialized = false;
 
 export function isWebPushConfigured(): boolean {
@@ -17,12 +19,17 @@ export function getVapidPublicKey(): string | null {
 function ensureVapid(): boolean {
 	if (!isWebPushConfigured()) return false;
 	if (!vapidInitialized) {
-		webpush.setVapidDetails(
-			env.VAPID_SUBJECT || 'mailto:no-reply@studentcarpool.ro',
-			env.VAPID_PUBLIC_KEY!,
-			env.VAPID_PRIVATE_KEY!
-		);
-		vapidInitialized = true;
+		try {
+			webpush.setVapidDetails(
+				env.VAPID_SUBJECT || 'mailto:no-reply@studentcarpool.ro',
+				env.VAPID_PUBLIC_KEY!,
+				env.VAPID_PRIVATE_KEY!
+			);
+			vapidInitialized = true;
+		} catch (err) {
+			console.error('[push] invalid VAPID configuration:', err);
+			return false;
+		}
 	}
 	return true;
 }
@@ -34,6 +41,10 @@ export async function savePushSubscription(params: {
 	auth: string;
 	userAgent?: string;
 }): Promise<void> {
+	if (!isValidWebPushEndpoint(params.endpoint)) {
+		throw new Error('INVALID_PUSH_ENDPOINT');
+	}
+
 	await db
 		.insert(pushSubscription)
 		.values({
@@ -52,9 +63,23 @@ export async function savePushSubscription(params: {
 				userAgent: (params.userAgent ?? '').slice(0, 255)
 			}
 		});
+
+	// Cap per-user subscriptions to prevent unbounded outbound fan-out
+	const existing = await db
+		.select({ id: pushSubscription.id })
+		.from(pushSubscription)
+		.where(eq(pushSubscription.userId, params.userId))
+		.orderBy(asc(pushSubscription.createdAt));
+
+	if (existing.length > MAX_SUBSCRIPTIONS_PER_USER) {
+		const evictIds = existing
+			.slice(0, existing.length - MAX_SUBSCRIPTIONS_PER_USER)
+			.map((row) => row.id);
+		await db.delete(pushSubscription).where(inArray(pushSubscription.id, evictIds));
+	}
 }
 
-export async function removePushSubscription(userId: string, endpoint?: string): Promise<void> {
+export async function removePushSubscription(userId: string, endpoint?: string): Promise<boolean> {
 	if (endpoint) {
 		await db
 			.delete(pushSubscription)
@@ -62,12 +87,21 @@ export async function removePushSubscription(userId: string, endpoint?: string):
 	} else {
 		await db.delete(pushSubscription).where(eq(pushSubscription.userId, userId));
 	}
+
+	const remaining = await db
+		.select({ id: pushSubscription.id })
+		.from(pushSubscription)
+		.where(eq(pushSubscription.userId, userId))
+		.limit(1);
+
+	return remaining.length > 0;
 }
 
 export async function sendWebPushToUser(
 	userId: string,
 	payload: {
 		id: string;
+		type: NotificationType;
 		title: string;
 		body: string;
 		url: string;
@@ -88,6 +122,7 @@ export async function sendWebPushToUser(
 
 	await Promise.allSettled(
 		subs.map(async (sub) => {
+			if (!isValidWebPushEndpoint(sub.endpoint)) return;
 			try {
 				await webpush.sendNotification(
 					{
@@ -104,6 +139,8 @@ export async function sendWebPushToUser(
 						.delete(pushSubscription)
 						.where(eq(pushSubscription.id, sub.id))
 						.catch(() => {});
+				} else {
+					console.error('[push] delivery failed:', statusCode ?? err);
 				}
 			}
 		})

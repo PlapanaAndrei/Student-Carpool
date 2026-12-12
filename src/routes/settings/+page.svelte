@@ -24,11 +24,32 @@
 	});
 	let notifSaved = $state(false);
 	let notifSaving = $state(false);
+	let notifInfo = $state<string | null>(null);
 	let pushError = $state<string | null>(null);
+	let browserPermissionDenied = $state(false);
+	let savedBannerTimer: ReturnType<typeof setTimeout> | null = null;
 
 	$effect(() => {
 		notifPrefs = { ...data.notificationPreferences };
 	});
+
+	$effect(() => {
+		if (typeof window !== 'undefined' && 'Notification' in window) {
+			browserPermissionDenied = Notification.permission === 'denied';
+		}
+		return () => {
+			if (savedBannerTimer) clearTimeout(savedBannerTimer);
+		};
+	});
+
+	function showSavedBriefly() {
+		notifSaved = true;
+		if (savedBannerTimer) clearTimeout(savedBannerTimer);
+		savedBannerTimer = setTimeout(() => {
+			notifSaved = false;
+			savedBannerTimer = null;
+		}, 3500);
+	}
 
 	function switchLanguage(locale: 'en' | 'ro') {
 		if (locale === currentLocale) return;
@@ -39,12 +60,15 @@
 		theme.setMode(mode);
 	}
 
+	let patchSeq = 0;
+
 	async function patchNotifPrefs(patch: Partial<NotificationPreferences>) {
-		if (notifSaving) return;
+		const seq = ++patchSeq;
 		const previous = { ...notifPrefs };
 		notifPrefs = { ...notifPrefs, ...patch };
 		notifSaving = true;
 		notifSaved = false;
+		notifInfo = null;
 		pushError = null;
 		try {
 			const res = await fetch('/api/notifications/preferences', {
@@ -54,17 +78,23 @@
 			});
 			if (res.ok) {
 				const payload = await res.json();
-				if (payload.preferences) {
+				if (seq === patchSeq && payload.preferences) {
 					notifPrefs = payload.preferences;
+					showSavedBriefly();
 				}
-				notifSaved = true;
-			} else {
+			} else if (seq === patchSeq) {
 				notifPrefs = previous;
+				pushError = m.settings_notif_save_error();
 			}
 		} catch {
-			notifPrefs = previous;
+			if (seq === patchSeq) {
+				notifPrefs = previous;
+				pushError = m.settings_notif_save_error();
+			}
 		} finally {
-			notifSaving = false;
+			if (seq === patchSeq) {
+				notifSaving = false;
+			}
 		}
 	}
 
@@ -83,6 +113,8 @@
 	async function togglePushNotifications() {
 		if (notifSaving) return;
 		pushError = null;
+		notifInfo = null;
+		notifSaved = false;
 
 		if (typeof window === 'undefined' || !('Notification' in window)) {
 			pushError = m.settings_notif_push_unsupported();
@@ -104,14 +136,18 @@
 				const res = await fetch('/api/notifications/push', {
 					method: 'DELETE',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ endpoint })
+					body: JSON.stringify({ endpoint, disableAll: true })
 				});
 				if (res.ok) {
 					const payload = await res.json();
 					if (payload.preferences) notifPrefs = payload.preferences;
 					else notifPrefs = { ...notifPrefs, pushEnabled: false };
-					notifSaved = true;
+					showSavedBriefly();
+				} else {
+					pushError = m.settings_notif_push_failed();
 				}
+			} catch {
+				pushError = m.settings_notif_push_failed();
 			} finally {
 				notifSaving = false;
 			}
@@ -123,6 +159,7 @@
 				? await Notification.requestPermission()
 				: Notification.permission;
 
+		browserPermissionDenied = permission === 'denied';
 		if (permission !== 'granted') {
 			pushError = m.settings_notif_push_denied();
 			return;
@@ -135,7 +172,12 @@
 				? ((await vapidRes.json()) as { configured: boolean; publicKey: string | null })
 				: { configured: false, publicKey: null };
 
-			if (vapidData.configured && vapidData.publicKey && 'serviceWorker' in navigator && 'PushManager' in window) {
+			if (
+				vapidData.configured &&
+				vapidData.publicKey &&
+				'serviceWorker' in navigator &&
+				'PushManager' in window
+			) {
 				const reg = await navigator.serviceWorker.register('/sw.js');
 				await navigator.serviceWorker.ready;
 				const sub =
@@ -153,16 +195,28 @@
 				if (res.ok) {
 					const payload = await res.json();
 					if (payload.preferences) notifPrefs = payload.preferences;
-					notifSaved = true;
+					showSavedBriefly();
 					return;
 				}
+				pushError = m.settings_notif_push_failed();
+				return;
 			}
 
-			// Fallback: Browser Notification API enabled without VAPID server keys
-			notifSaving = false;
-			await patchNotifPrefs({ pushEnabled: true });
+			// VAPID keys not configured on server: enable open-tab browser alerts honestly
+			const res = await fetch('/api/notifications/preferences', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ pushEnabled: true })
+			});
+			if (res.ok) {
+				const payload = await res.json();
+				if (payload.preferences) notifPrefs = payload.preferences;
+				notifInfo = m.settings_notif_push_browser_only();
+			} else {
+				pushError = m.settings_notif_push_failed();
+			}
 		} catch {
-			pushError = m.settings_notif_push_unsupported();
+			pushError = m.settings_notif_push_failed();
 		} finally {
 			notifSaving = false;
 		}
@@ -362,20 +416,34 @@
 	</section>
 
 	<!-- Notification Preferences -->
-	<section class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-5">
+	<section
+		id="notifications"
+		class="scroll-mt-20 bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-6 shadow-sm space-y-5"
+	>
 		<div>
 			<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.settings_notif_title()}</h2>
 			<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_subtitle()}</p>
 		</div>
 
 		{#if pushError}
-			<div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+			<div
+				role="alert"
+				class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300"
+			>
 				{pushError}
 			</div>
-		{/if}
-
-		{#if notifSaved}
-			<div class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+		{:else if notifInfo}
+			<div
+				role="status"
+				class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-medium text-amber-800 dark:text-amber-300"
+			>
+				{notifInfo}
+			</div>
+		{:else if notifSaved}
+			<div
+				role="status"
+				class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+			>
 				{m.settings_notif_saved()}
 			</div>
 		{/if}
@@ -423,17 +491,24 @@
 			{/each}
 
 			<!-- Browser & Web Push switch -->
-			<div class="py-3 flex items-center justify-between gap-4">
-				<div>
-					<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{m.settings_notif_push()}</p>
-					<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_push_desc()}</p>
+			<div class="py-3 space-y-1.5">
+				<div class="flex items-center justify-between gap-4">
+					<div>
+						<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{m.settings_notif_push()}</p>
+						<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_push_desc()}</p>
+					</div>
+					<Switch
+						checked={notifPrefs.pushEnabled && !browserPermissionDenied}
+						label={m.settings_notif_push()}
+						disabled={notifSaving}
+						onchange={togglePushNotifications}
+					/>
 				</div>
-				<Switch
-					checked={notifPrefs.pushEnabled}
-					label={m.settings_notif_push()}
-					disabled={notifSaving}
-					onchange={togglePushNotifications}
-				/>
+				{#if browserPermissionDenied}
+					<p class="text-[11px] text-amber-700 dark:text-amber-400">
+						{m.settings_notif_push_denied()}
+					</p>
+				{/if}
 			</div>
 
 			<!-- Quiet Hours -->
@@ -457,21 +532,28 @@
 							<span>{m.settings_notif_quiet_start()}</span>
 							<input
 								type="time"
+								disabled={notifSaving}
 								value={notifPrefs.quietHoursStart}
 								onchange={(e) => patchNotifPrefs({ quietHoursStart: e.currentTarget.value })}
-								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 							/>
 						</label>
 						<label class="flex items-center gap-2 text-xs text-slate-600 dark:text-neutral-400">
 							<span>{m.settings_notif_quiet_end()}</span>
 							<input
 								type="time"
+								disabled={notifSaving}
 								value={notifPrefs.quietHoursEnd}
 								onchange={(e) => patchNotifPrefs({ quietHoursEnd: e.currentTarget.value })}
-								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+								class="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2.5 py-1.5 text-xs text-slate-900 dark:text-neutral-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 							/>
 						</label>
 					</div>
+					{#if notifPrefs.quietHoursStart === notifPrefs.quietHoursEnd}
+						<p class="text-[11px] text-amber-700 dark:text-amber-400">
+							{m.settings_notif_quiet_same_time()}
+						</p>
+					{/if}
 				{/if}
 			</div>
 		</div>

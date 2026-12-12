@@ -1,39 +1,59 @@
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { fly } from 'svelte/transition';
 	import Bell from '@lucide/svelte/icons/bell';
-	import X from '@lucide/svelte/icons/x';
+	import BellOff from '@lucide/svelte/icons/bell-off';
+	import CalendarCheck from '@lucide/svelte/icons/calendar-check';
+	import Check from '@lucide/svelte/icons/check';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Loader2 from '@lucide/svelte/icons/loader-2';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
+	import Settings from '@lucide/svelte/icons/settings';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { realtime } from '$lib/client/realtime.svelte';
+	import ToastStack, { type ToastEntry } from '$lib/components/ToastStack.svelte';
 	import type { NotificationItem } from '$lib/domain/notifications';
 	import {
+		formatFullNotificationDate,
+		formatNotificationBellLabel,
 		formatNotificationContent,
 		formatRelativeNotificationTime
 	} from '$lib/i18n/notificationText';
 	import * as m from '$lib/paraglide/messages';
 
-	interface LiveToast {
-		key: string;
-		item: NotificationItem;
-	}
+	const TOAST_DURATION_MS = 5500;
+	const MAX_TOASTS = 3;
 
 	let {
 		userId,
 		initialItems = [],
-		initialUnreadCount = 0
+		initialUnreadCount = 0,
+		pushEnabled = false
 	}: {
 		userId: string;
 		initialItems?: NotificationItem[];
 		initialUnreadCount?: number;
+		pushEnabled?: boolean;
 	} = $props();
+
+	const uid = $props.id();
+	const panelId = `notif-panel-${uid}`;
 
 	let open = $state(false);
 	let items = $state<NotificationItem[]>([]);
 	let unreadCount = $state(0);
 	let busy = $state(false);
 	let actionBusyId = $state<string | null>(null);
+	let actionBusyDecision = $state<'accept' | 'reject' | null>(null);
+	let dropdownError = $state<string | null>(null);
 	let liveAnnouncement = $state('');
-	let toasts = $state<LiveToast[]>([]);
+	let toasts = $state<ToastEntry[]>([]);
+	let nowMs = $state(Date.now());
+	let reducedMotion = $state(false);
+
 	let bellRef = $state<HTMLDivElement | null>(null);
+	let triggerBtnRef = $state<HTMLButtonElement | null>(null);
 
 	const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -42,35 +62,188 @@
 		unreadCount = initialUnreadCount;
 	});
 
-	// Dynamic browser tab title badge
+	// Track prefers-reduced-motion live
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+		reducedMotion = mq.matches;
+		const onChange = (e: MediaQueryListEvent) => {
+			reducedMotion = e.matches;
+		};
+		mq.addEventListener('change', onChange);
+		return () => mq.removeEventListener('change', onChange);
+	});
+
+	// Keep relative timestamps fresh while the dropdown is open
+	$effect(() => {
+		if (!open) return;
+		nowMs = Date.now();
+		const timer = setInterval(() => {
+			nowMs = Date.now();
+		}, 30_000);
+		return () => clearInterval(timer);
+	});
+
+	// Dynamic browser tab title badge (preserves existing page title)
 	$effect(() => {
 		if (typeof document === 'undefined') return;
-		const baseTitle = 'StudentCarpool';
-		document.title = unreadCount > 0 ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${baseTitle}` : baseTitle;
+		const cleanTitle = document.title.replace(/^\(\d+\+?\)\s+/, '') || 'StudentCarpool';
+		document.title =
+			unreadCount > 0 ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${cleanTitle}` : cleanTitle;
 		return () => {
-			document.title = baseTitle;
+			document.title = document.title.replace(/^\(\d+\+?\)\s+/, '') || 'StudentCarpool';
 		};
 	});
 
-	function dismissToast(key: string) {
-		const timer = toastTimers.get(key);
+	function isModalOpen(): boolean {
+		return typeof document !== 'undefined' && Boolean(document.querySelector('dialog[open]'));
+	}
+
+	function clearToastTimer(id: string) {
+		const timer = toastTimers.get(id);
 		if (timer) {
 			clearTimeout(timer);
-			toastTimers.delete(key);
+			toastTimers.delete(id);
 		}
-		toasts = toasts.filter((t) => t.key !== key);
+	}
+
+	function scheduleToastDismiss(id: string, delayMs: number) {
+		clearToastTimer(id);
+		const timer = setTimeout(() => {
+			if (
+				(typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+				isModalOpen()
+			) {
+				// Re-check later rather than silently vanishing while user is away or inside a modal
+				scheduleToastDismiss(id, 2000);
+				return;
+			}
+			dismissToast(id);
+		}, Math.max(400, delayMs));
+		toastTimers.set(id, timer);
+	}
+
+	function dismissToast(id: string) {
+		clearToastTimer(id);
+		toasts = toasts.filter((t) => t.id !== id);
+	}
+
+	function pauseToast(id: string) {
+		const entry = toasts.find((t) => t.id === id);
+		if (!entry || entry.persistent || entry.paused) return;
+		clearToastTimer(id);
+		const elapsed = Date.now() - entry.startedAt;
+		const remaining = Math.max(500, entry.remainingMs - elapsed);
+		toasts = toasts.map((t) => (t.id === id ? { ...t, paused: true, remainingMs: remaining } : t));
+	}
+
+	function resumeToast(id: string) {
+		const entry = toasts.find((t) => t.id === id);
+		if (!entry || entry.persistent || !entry.paused) return;
+		const now = Date.now();
+		toasts = toasts.map((t) => (t.id === id ? { ...t, paused: false, startedAt: now } : t));
+		scheduleToastDismiss(id, entry.remainingMs);
 	}
 
 	function pushToast(item: NotificationItem) {
-		const key = `${item.id}-${Date.now()}`;
-		toasts = [{ key, item }, ...toasts.filter((t) => t.item.id !== item.id)].slice(0, 3);
-		const timer = setTimeout(() => dismissToast(key), 5500);
-		toastTimers.set(key, timer);
+		const isActionable =
+			item.type === 'booking_requested' &&
+			Boolean(item.metadata?.bookingId) &&
+			!item.metadata?.actionStatus;
+
+		const existing = toasts.find((t) => t.id === item.id);
+		const now = Date.now();
+
+		if (existing) {
+			// In-place update for batched chat messages (no flicker, no leaked timer)
+			clearToastTimer(item.id);
+			const nextEntry: ToastEntry = {
+				...existing,
+				item,
+				persistent: isActionable,
+				durationMs: TOAST_DURATION_MS,
+				remainingMs: TOAST_DURATION_MS,
+				paused: false,
+				startedAt: now,
+				revision: existing.revision + 1
+			};
+			toasts = [nextEntry, ...toasts.filter((t) => t.id !== item.id)];
+			if (!isActionable) {
+				scheduleToastDismiss(item.id, TOAST_DURATION_MS);
+			}
+			return;
+		}
+
+		const nextEntry: ToastEntry = {
+			id: item.id,
+			item,
+			persistent: isActionable,
+			durationMs: TOAST_DURATION_MS,
+			remainingMs: TOAST_DURATION_MS,
+			paused: false,
+			startedAt: now,
+			revision: 1
+		};
+
+		const combined = [nextEntry, ...toasts];
+		if (combined.length > MAX_TOASTS) {
+			// Clean timers of any evicted toasts
+			for (const evicted of combined.slice(MAX_TOASTS)) {
+				clearToastTimer(evicted.id);
+			}
+		}
+		toasts = combined.slice(0, MAX_TOASTS);
+
+		if (!isActionable) {
+			scheduleToastDismiss(item.id, TOAST_DURATION_MS);
+		}
 	}
 
-	function maybeShowBrowserNotification(item: NotificationItem) {
+	async function announceForScreenReader(item: NotificationItem) {
+		if (typeof document === 'undefined') return;
+		const formatted = formatNotificationContent(item);
+		const hasActions =
+			item.type === 'booking_requested' &&
+			Boolean(item.metadata?.bookingId) &&
+			!item.metadata?.actionStatus;
+		const text = hasActions
+			? `${formatted.title}: ${formatted.body} ${m.notif_toast_actions_available()}`
+			: `${formatted.title}: ${formatted.body}`;
+
+		const docWithNotify = document as Document & {
+			ariaNotify?: (message: string, options?: { priority?: 'normal' | 'high' }) => void;
+		};
+		if (typeof docWithNotify.ariaNotify === 'function') {
+			try {
+				docWithNotify.ariaNotify(text, { priority: 'normal' });
+				return;
+			} catch {
+				// Fall through to live region fallback
+			}
+		}
+
+		// Force DOM mutation even for identical consecutive announcements
+		liveAnnouncement = '';
+		await tick();
+		liveAnnouncement = text;
+	}
+
+	async function maybeShowBrowserNotification(item: NotificationItem) {
+		if (!pushEnabled) return;
 		if (typeof window === 'undefined' || !('Notification' in window)) return;
 		if (!document.hidden || Notification.permission !== 'granted') return;
+
+		// Skip duplicate native notification if an active Service Worker Push subscription handles it
+		if ('serviceWorker' in navigator) {
+			try {
+				const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+				const activeSub = await reg?.pushManager.getSubscription();
+				if (activeSub) return;
+			} catch {
+				// Continue to Notification API fallback
+			}
+		}
+
 		const content = formatNotificationContent(item);
 		try {
 			const n = new Notification(content.title, {
@@ -79,35 +252,52 @@
 			});
 			n.onclick = () => {
 				window.focus();
-				if (item.link) void goto(item.link);
 				n.close();
+				void handleItemClick(item);
 			};
 		} catch {
 			// Fallback ignored when browser requires SW
 		}
 	}
 
+	let syncSeq = 0;
+
+	async function syncLatest(signal?: AbortSignal) {
+		const seq = ++syncSeq;
+		try {
+			const res = await fetch('/api/notifications?limit=10', { signal });
+			if (!res.ok || seq !== syncSeq) return;
+			const payload = await res.json();
+			if (seq !== syncSeq) return;
+			if (Array.isArray(payload.notifications)) {
+				items = payload.notifications;
+			}
+			if (typeof payload.unreadCount === 'number') {
+				unreadCount = payload.unreadCount;
+			}
+		} catch {
+			// Ignore aborted/transient network errors
+		}
+	}
+
+	// Clear toasts only when switching accounts (never on same-user invalidateAll)
+	let lastUserId = untrack(() => userId);
+	$effect(() => {
+		const uid = userId;
+		if (uid !== lastUserId) {
+			lastUserId = uid;
+			for (const timer of toastTimers.values()) clearTimeout(timer);
+			toastTimers.clear();
+			toasts = [];
+		}
+	});
+
+	// Main realtime listener lifecycle
 	$effect(() => {
 		const uid = userId;
 		if (!uid) return;
 
 		const ac = new AbortController();
-
-		async function syncLatest() {
-			try {
-				const res = await fetch('/api/notifications?limit=10', { signal: ac.signal });
-				if (!res.ok) return;
-				const payload = await res.json();
-				if (Array.isArray(payload.notifications)) {
-					items = payload.notifications;
-				}
-				if (typeof payload.unreadCount === 'number') {
-					unreadCount = payload.unreadCount;
-				}
-			} catch {
-				// Ignore aborted/transient network errors
-			}
-		}
 
 		const offNew = realtime.on('notification:new', (payload) => {
 			if (payload.notification) {
@@ -115,12 +305,11 @@
 					payload.notification,
 					...items.filter((i) => i.id !== payload.notification.id)
 				].slice(0, 10);
-				const formatted = formatNotificationContent(payload.notification);
-				liveAnnouncement = `${formatted.title}: ${formatted.body}`;
 
 				if (!payload.silent) {
+					void announceForScreenReader(payload.notification);
 					pushToast(payload.notification);
-					maybeShowBrowserNotification(payload.notification);
+					void maybeShowBrowserNotification(payload.notification);
 				}
 			}
 			if (typeof payload.unreadCount === 'number') {
@@ -132,51 +321,131 @@
 			if (typeof payload.unreadCount === 'number') {
 				unreadCount = payload.unreadCount;
 			}
-			void syncLatest();
+			void syncLatest(ac.signal);
 		});
 
-		const onOnline = () => void syncLatest();
+		const onOnline = () => void syncLatest(ac.signal);
+		const onVisibility = () => {
+			if (document.visibilityState === 'hidden') {
+				for (const t of toasts) pauseToast(t.id);
+			} else {
+				for (const t of toasts) resumeToast(t.id);
+			}
+		};
+
 		window.addEventListener('online', onOnline);
+		document.addEventListener('visibilitychange', onVisibility);
 
 		return () => {
 			ac.abort();
 			offNew();
 			offCount();
 			window.removeEventListener('online', onOnline);
+			document.removeEventListener('visibilitychange', onVisibility);
+		};
+	});
+
+	// Clean up timers on component unmount
+	$effect(() => {
+		return () => {
 			for (const timer of toastTimers.values()) clearTimeout(timer);
 			toastTimers.clear();
 		};
 	});
 
+	// Backfill missed notifications automatically after any Socket.IO reconnect
+	let lastHandledConnectCount = untrack(() => realtime.connectCount);
+	$effect(() => {
+		const count = realtime.connectCount;
+		if (count <= lastHandledConnectCount || !userId) return;
+		lastHandledConnectCount = count;
+		void syncLatest();
+	});
+
+	// Dropdown Escape + outside pointerdown dismissal with focus restoration
 	$effect(() => {
 		if (!open) return;
+		dropdownError = null;
 		const onKey = (e: KeyboardEvent) => {
-			if (e.key === 'Escape') open = false;
+			if (e.key === 'Escape') {
+				open = false;
+				triggerBtnRef?.focus();
+			}
 		};
-		const onClick = (e: MouseEvent) => {
+		const onPointerDown = (e: PointerEvent) => {
 			if (bellRef && !bellRef.contains(e.target as Node)) {
 				open = false;
 			}
 		};
 		window.addEventListener('keydown', onKey);
-		window.addEventListener('mousedown', onClick);
+		window.addEventListener('pointerdown', onPointerDown);
 		return () => {
 			window.removeEventListener('keydown', onKey);
-			window.removeEventListener('mousedown', onClick);
+			window.removeEventListener('pointerdown', onPointerDown);
 		};
 	});
 
+	async function markItemReadOnly(item: NotificationItem, ev?: MouseEvent) {
+		ev?.stopPropagation();
+		if (item.readAt) return;
+		const prevItems = items;
+		const prevUnread = unreadCount;
+		items = items.map((n) => (n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n));
+		unreadCount = Math.max(0, unreadCount - 1);
+
+		try {
+			const res = await fetch(`/api/notifications/${encodeURIComponent(item.id)}/read`, {
+				method: 'POST'
+			});
+			if (!res.ok) {
+				items = prevItems;
+				unreadCount = prevUnread;
+				dropdownError = m.notif_error_generic();
+			}
+		} catch {
+			items = prevItems;
+			unreadCount = prevUnread;
+			dropdownError = m.notif_error_generic();
+		}
+	}
+
 	async function handleItemClick(item: NotificationItem) {
 		open = false;
+		dismissToast(item.id);
 		if (!item.readAt) {
 			items = items.map((n) => (n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n));
 			unreadCount = Math.max(0, unreadCount - 1);
-			await fetch(`/api/notifications/${encodeURIComponent(item.id)}/read`, {
+			// Fire non-blocking so navigation is instantaneous
+			void fetch(`/api/notifications/${encodeURIComponent(item.id)}/read`, {
 				method: 'POST'
 			}).catch(() => {});
 		}
 		if (item.link) {
 			await goto(item.link);
+		}
+	}
+
+	async function removeItem(item: NotificationItem, ev: MouseEvent) {
+		ev.stopPropagation();
+		const prevItems = items;
+		const prevUnread = unreadCount;
+		items = items.filter((n) => n.id !== item.id);
+		if (!item.readAt) unreadCount = Math.max(0, unreadCount - 1);
+		dismissToast(item.id);
+
+		try {
+			const res = await fetch(`/api/notifications/${encodeURIComponent(item.id)}`, {
+				method: 'DELETE'
+			});
+			if (!res.ok) {
+				items = prevItems;
+				unreadCount = prevUnread;
+				dropdownError = m.notif_error_generic();
+			}
+		} catch {
+			items = prevItems;
+			unreadCount = prevUnread;
+			dropdownError = m.notif_error_generic();
 		}
 	}
 
@@ -190,6 +459,8 @@
 		if (!bookingId || actionBusyId) return;
 
 		actionBusyId = item.id;
+		actionBusyDecision = decision;
+		dropdownError = null;
 		try {
 			const res = await fetch(`/api/bookings/${encodeURIComponent(bookingId)}/decision`, {
 				method: 'POST',
@@ -209,60 +480,133 @@
 						: n
 				);
 				if (wasUnread) unreadCount = Math.max(0, unreadCount - 1);
+				dismissToast(item.id);
 				await invalidateAll();
+			} else {
+				const payload = await res.json().catch(() => null);
+				dropdownError = payload?.message || m.notif_action_failed();
+				dismissToast(item.id);
+				void syncLatest();
 			}
+		} catch {
+			dropdownError = m.notif_error_generic();
 		} finally {
 			actionBusyId = null;
+			actionBusyDecision = null;
 		}
 	}
 
 	async function markAllRead() {
 		if (busy || unreadCount === 0) return;
 		busy = true;
+		dropdownError = null;
+		const prevItems = items;
+		const prevUnread = unreadCount;
+		const now = new Date().toISOString();
+		items = items.map((n) => (n.readAt ? n : { ...n, readAt: now }));
+		unreadCount = 0;
+
 		try {
 			const res = await fetch('/api/notifications/read-all', { method: 'POST' });
-			if (res.ok) {
-				const now = new Date().toISOString();
-				items = items.map((n) => (n.readAt ? n : { ...n, readAt: now }));
-				unreadCount = 0;
+			if (!res.ok) {
+				items = prevItems;
+				unreadCount = prevUnread;
+				dropdownError = m.notif_error_generic();
 			}
+		} catch {
+			items = prevItems;
+			unreadCount = prevUnread;
+			dropdownError = m.notif_error_generic();
 		} finally {
 			busy = false;
 		}
 	}
 
-	function typeDotClass(type: NotificationItem['type']): string {
+	async function clearAll() {
+		if (busy || items.length === 0) return;
+		busy = true;
+		dropdownError = null;
+		const prevItems = items;
+		const prevUnread = unreadCount;
+		items = [];
+		unreadCount = 0;
+		for (const timer of toastTimers.values()) clearTimeout(timer);
+		toastTimers.clear();
+		toasts = [];
+
+		try {
+			const res = await fetch('/api/notifications?scope=all', { method: 'DELETE' });
+			if (!res.ok) {
+				items = prevItems;
+				unreadCount = prevUnread;
+				dropdownError = m.notif_error_generic();
+			}
+		} catch {
+			items = prevItems;
+			unreadCount = prevUnread;
+			dropdownError = m.notif_error_generic();
+		} finally {
+			busy = false;
+		}
+	}
+
+	function iconColors(type: NotificationItem['type'], isRead: boolean): string {
+		if (isRead) {
+			return 'bg-slate-100 text-slate-400 dark:bg-neutral-900 dark:text-neutral-500';
+		}
 		switch (type) {
 			case 'booking_accepted':
-				return 'bg-emerald-500';
+				return 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400';
 			case 'booking_rejected':
 			case 'booking_cancelled':
-				return 'bg-rose-500';
+				return 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400';
 			case 'chat_message':
-				return 'bg-blue-500';
+				return 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400';
+			case 'ride_reminder':
+				return 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400';
 			default:
-				return 'bg-amber-500';
+				return 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400';
 		}
+	}
+
+	function actionBadgeClass(status: string): string {
+		if (status === 'accepted') {
+			return 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300';
+		}
+		if (status === 'cancelled') {
+			return 'bg-slate-100 dark:bg-neutral-900 text-slate-600 dark:text-neutral-400';
+		}
+		return 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300';
+	}
+
+	function actionBadgeLabel(status: string): string {
+		if (status === 'accepted') return m.notif_action_accepted_badge();
+		if (status === 'cancelled') return m.notif_action_cancelled_badge();
+		return m.notif_action_declined_badge();
 	}
 </script>
 
+<!-- Statically mounted live region fallback for screen readers -->
 <div aria-live="polite" aria-atomic="true" class="sr-only">
 	{liveAnnouncement}
 </div>
 
 <div class="relative" bind:this={bellRef}>
 	<button
+		bind:this={triggerBtnRef}
 		type="button"
 		onclick={() => (open = !open)}
-		aria-haspopup="menu"
 		aria-expanded={open}
-		aria-label={m.notif_bell_label({ count: String(unreadCount) })}
+		aria-controls={panelId}
+		aria-label={formatNotificationBellLabel(unreadCount)}
 		title={m.nav_notifications()}
-		class="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 hover:text-slate-900 dark:hover:text-white transition-colors"
+		class="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 hover:text-slate-900 dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
 	>
 		<Bell class="h-4 w-4" aria-hidden="true" />
 		{#if unreadCount > 0}
-			<span class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white ring-2 ring-white dark:ring-neutral-950">
+			<span
+				class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[1.15rem] h-[1.15rem] px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white ring-2 ring-white dark:ring-neutral-950"
+			>
 				{unreadCount > 99 ? '99+' : unreadCount}
 			</span>
 		{/if}
@@ -270,98 +614,174 @@
 
 	{#if open}
 		<div
-			role="menu"
-			transition:fly={{ y: -6, duration: 150 }}
-			class="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-lg z-40 overflow-hidden"
+			id={panelId}
+			role="region"
+			aria-label={m.notif_title()}
+			transition:fly={{ y: reducedMotion ? 0 : -6, duration: reducedMotion ? 0 : 150 }}
+			class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-xl ring-1 ring-black/5 dark:ring-white/5 z-40 overflow-hidden flex flex-col max-h-[calc(100dvh-5.5rem)] sm:max-h-[32rem]"
 		>
-			<div class="px-4 py-3 border-b border-slate-100 dark:border-neutral-800 flex items-center justify-between gap-2">
-				<span class="text-xs font-bold text-slate-900 dark:text-neutral-50">
-					{m.notif_title()}
-				</span>
-				<div class="flex items-center gap-3">
+			<div class="px-4 py-3 border-b border-slate-100 dark:border-neutral-800 flex items-center justify-between gap-2 shrink-0">
+				<div class="flex items-center gap-2">
+					<span class="text-xs font-bold text-slate-900 dark:text-neutral-50">
+						{m.notif_title()}
+					</span>
+					{#if unreadCount > 0}
+						<span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+							{unreadCount > 99 ? '99+' : unreadCount}
+						</span>
+					{/if}
+				</div>
+				<div class="flex items-center gap-2">
 					{#if unreadCount > 0}
 						<button
 							type="button"
 							disabled={busy}
 							onclick={markAllRead}
-							class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 disabled:opacity-50"
+							class="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 disabled:opacity-50 rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
 						>
 							{m.notif_mark_all_read()}
 						</button>
 					{/if}
-					<a
-						href="/notifications"
-						onclick={() => (open = false)}
-						class="text-[11px] font-medium text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-100"
-					>
-						{m.notif_view_all()}
-					</a>
+					{#if items.length > 0}
+						<button
+							type="button"
+							disabled={busy}
+							onclick={clearAll}
+							class="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 disabled:opacity-50 rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
+						>
+							{m.notif_clear_all()}
+						</button>
+					{/if}
 				</div>
 			</div>
 
-			<div class="max-h-96 overflow-y-auto divide-y divide-slate-100 dark:divide-neutral-800">
+			{#if dropdownError}
+				<div
+					role="alert"
+					class="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-900 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+				>
+					{dropdownError}
+				</div>
+			{/if}
+
+			<div class="overflow-y-auto divide-y divide-slate-100 dark:divide-neutral-800 flex-1 min-h-0">
 				{#if items.length === 0}
-					<div class="px-4 py-8 text-center text-xs text-slate-500 dark:text-neutral-400">
-						{m.notif_empty()}
+					<div class="px-4 py-10 flex flex-col items-center justify-center text-center gap-2">
+						<span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-neutral-900 text-slate-400 dark:text-neutral-500">
+							<BellOff class="h-4 w-4" aria-hidden="true" />
+						</span>
+						<p class="text-xs text-slate-500 dark:text-neutral-400">
+							{m.notif_empty()}
+						</p>
 					</div>
 				{:else}
 					{#each items as item (item.id)}
 						{@const content = formatNotificationContent(item)}
-						{@const canAct = item.type === 'booking_requested' && Boolean(item.metadata?.bookingId) && !item.metadata?.actionStatus}
+						{@const canAct =
+							item.type === 'booking_requested' &&
+							Boolean(item.metadata?.bookingId) &&
+							!item.metadata?.actionStatus}
+						{@const isBusy = actionBusyId === item.id}
 						<div
-							class="px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-neutral-900 {!item.readAt
+							class="group px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-neutral-900/70 {!item.readAt
 								? 'bg-blue-50/40 dark:bg-blue-950/20'
 								: ''}"
 						>
-							<button
-								type="button"
-								role="menuitem"
-								onclick={() => handleItemClick(item)}
-								class="w-full text-left flex items-start gap-3"
-							>
-								<span class="mt-1.5 h-2 w-2 rounded-full shrink-0 {item.readAt ? 'bg-slate-300 dark:bg-neutral-700' : typeDotClass(item.type)}"></span>
-								<div class="min-w-0 flex-1">
+							<div class="flex items-start gap-3">
+								<span
+									class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg {iconColors(item.type, Boolean(item.readAt))}"
+									aria-hidden="true"
+								>
+									{#if item.type === 'chat_message'}
+										<MessageCircle class="h-4 w-4" />
+									{:else if item.type === 'ride_reminder'}
+										<Clock class="h-4 w-4" />
+									{:else if item.category === 'booking'}
+										<CalendarCheck class="h-4 w-4" />
+									{:else}
+										<Bell class="h-4 w-4" />
+									{/if}
+								</span>
+
+								<button
+									type="button"
+									onclick={() => handleItemClick(item)}
+									class="min-w-0 flex-1 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+								>
 									<div class="flex items-center justify-between gap-2">
-										<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
-											{content.title}
+										<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
+											{#if !item.readAt}
+												<span class="h-1.5 w-1.5 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" aria-hidden="true"></span>
+											{/if}
+											<span class="truncate">{content.title}</span>
 										</p>
-										<span class="text-[10px] text-slate-400 dark:text-neutral-500 shrink-0">
-											{formatRelativeNotificationTime(item.createdAt)}
+										<span
+											title={formatFullNotificationDate(item.createdAt)}
+											class="text-[10px] text-slate-400 dark:text-neutral-500 shrink-0"
+										>
+											{formatRelativeNotificationTime(item.createdAt, nowMs)}
 										</span>
 									</div>
-									<p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5 line-clamp-2">
+									<p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5 line-clamp-2 break-words">
 										{content.body}
 									</p>
-								</div>
-							</button>
+								</button>
 
-							{#if canAct}
-								<div class="mt-2.5 ml-5 flex items-center gap-2">
+								<div class="flex items-center gap-0.5 shrink-0">
+									{#if !item.readAt}
+										<button
+											type="button"
+											onclick={(e) => markItemReadOnly(item, e)}
+											title={m.notif_mark_read()}
+											aria-label={m.notif_mark_read()}
+											class="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 dark:text-neutral-500 hover:bg-slate-200/70 dark:hover:bg-neutral-800 hover:text-blue-600 dark:hover:text-blue-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+										>
+											<Check class="h-3.5 w-3.5" aria-hidden="true" />
+										</button>
+									{/if}
 									<button
 										type="button"
-										disabled={actionBusyId === item.id}
-										onclick={(e) => handleInlineDecision(item, 'accept', e)}
-										class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors disabled:opacity-50"
+										onclick={(e) => removeItem(item, e)}
+										title={m.notif_delete()}
+										aria-label={m.notif_delete()}
+										class="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-400 dark:text-neutral-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
 									>
+										<Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+									</button>
+								</div>
+							</div>
+
+							{#if canAct}
+								<div class="mt-2.5 ml-11 flex items-center gap-2">
+									<button
+										type="button"
+										disabled={Boolean(actionBusyId)}
+										onclick={(e) => handleInlineDecision(item, 'accept', e)}
+										class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
+									>
+										{#if isBusy && actionBusyDecision === 'accept'}
+											<Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+										{/if}
 										{m.notif_action_accept()}
 									</button>
 									<button
 										type="button"
-										disabled={actionBusyId === item.id}
+										disabled={Boolean(actionBusyId)}
 										onclick={(e) => handleInlineDecision(item, 'reject', e)}
-										class="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors disabled:opacity-50"
+										class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
 									>
+										{#if isBusy && actionBusyDecision === 'reject'}
+											<Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+										{/if}
 										{m.notif_action_decline()}
 									</button>
 								</div>
 							{:else if item.metadata?.actionStatus}
-								<div class="mt-1.5 ml-5">
-									<span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full {item.metadata.actionStatus === 'accepted'
-										? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-										: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'}">
-										{item.metadata.actionStatus === 'accepted'
-											? m.notif_action_accepted_badge()
-											: m.notif_action_declined_badge()}
+								<div class="mt-1.5 ml-11">
+									<span
+										class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full {actionBadgeClass(item.metadata.actionStatus)}"
+									>
+										{actionBadgeLabel(item.metadata.actionStatus)}
 									</span>
 								</div>
 							{/if}
@@ -369,44 +789,36 @@
 					{/each}
 				{/if}
 			</div>
+
+			<div class="px-4 py-2.5 border-t border-slate-100 dark:border-neutral-800 bg-slate-50/60 dark:bg-black/40 flex items-center justify-between gap-2 shrink-0">
+				<a
+					href="/notifications"
+					onclick={() => (open = false)}
+					class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+				>
+					{m.notif_view_all()}
+				</a>
+				<a
+					href="/settings#notifications"
+					onclick={() => (open = false)}
+					class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-100 rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+				>
+					<Settings class="h-3.5 w-3.5" aria-hidden="true" />
+					{m.notif_settings_link()}
+				</a>
+			</div>
 		</div>
 	{/if}
 </div>
 
-<!-- Live Toast Stack (bottom-right) -->
-{#if toasts.length > 0}
-	<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none">
-		{#each toasts as toast (toast.key)}
-			{@const content = formatNotificationContent(toast.item)}
-			<div
-				transition:fly={{ y: 12, duration: 180 }}
-				class="pointer-events-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-lg p-3.5 flex items-start gap-3"
-			>
-				<span class="mt-1 h-2 w-2 rounded-full shrink-0 {typeDotClass(toast.item.type)}"></span>
-				<button
-					type="button"
-					onclick={() => {
-						dismissToast(toast.key);
-						void handleItemClick(toast.item);
-					}}
-					class="text-left min-w-0 flex-1"
-				>
-					<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
-						{content.title}
-					</p>
-					<p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5 line-clamp-2">
-						{content.body}
-					</p>
-				</button>
-				<button
-					type="button"
-					onclick={() => dismissToast(toast.key)}
-					aria-label={m.notif_toast_dismiss()}
-					class="text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200 p-1"
-				>
-					<X class="h-3.5 w-3.5" aria-hidden="true" />
-				</button>
-			</div>
-		{/each}
-	</div>
-{/if}
+<ToastStack
+	{toasts}
+	{actionBusyId}
+	{actionBusyDecision}
+	{reducedMotion}
+	onDismiss={dismissToast}
+	onOpen={handleItemClick}
+	onPause={pauseToast}
+	onResume={resumeToast}
+	onDecision={handleInlineDecision}
+/>

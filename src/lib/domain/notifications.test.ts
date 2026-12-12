@@ -4,6 +4,7 @@ import {
 	filterNotifications,
 	getCategoryForType,
 	isValidClockTime,
+	isValidWebPushEndpoint,
 	isWithinQuietHours,
 	parseNotificationMetadata,
 	shouldDeliverNotification,
@@ -79,23 +80,24 @@ describe('notifications domain', () => {
 		).toBe(true);
 	});
 
-	it('evaluates overnight and same-day quiet hours accurately', () => {
+	it('evaluates overnight and same-day quiet hours accurately in Europe/Bucharest timezone', () => {
 		const overnight = {
 			quietHoursEnabled: true,
 			quietHoursStart: '23:00',
 			quietHoursEnd: '07:00'
 		};
-		expect(isWithinQuietHours(new Date(2026, 5, 1, 23, 30), overnight)).toBe(true);
-		expect(isWithinQuietHours(new Date(2026, 5, 1, 3, 15), overnight)).toBe(true);
-		expect(isWithinQuietHours(new Date(2026, 5, 1, 14, 0), overnight)).toBe(false);
+		// 2026-06-01 is in EEST (UTC+3): 20:30Z = 23:30 Bucharest, 00:15Z = 03:15 Bucharest, 11:00Z = 14:00 Bucharest
+		expect(isWithinQuietHours(new Date('2026-06-01T20:30:00.000Z'), overnight)).toBe(true);
+		expect(isWithinQuietHours(new Date('2026-06-01T00:15:00.000Z'), overnight)).toBe(true);
+		expect(isWithinQuietHours(new Date('2026-06-01T11:00:00.000Z'), overnight)).toBe(false);
 
 		const sameDay = {
 			quietHoursEnabled: true,
 			quietHoursStart: '13:00',
 			quietHoursEnd: '15:00'
 		};
-		expect(isWithinQuietHours(new Date(2026, 5, 1, 14, 0), sameDay)).toBe(true);
-		expect(isWithinQuietHours(new Date(2026, 5, 1, 16, 0), sameDay)).toBe(false);
+		expect(isWithinQuietHours(new Date('2026-06-01T11:00:00.000Z'), sameDay)).toBe(true);
+		expect(isWithinQuietHours(new Date('2026-06-01T13:00:00.000Z'), sameDay)).toBe(false);
 
 		expect(isValidClockTime('23:59')).toBe(true);
 		expect(isValidClockTime('25:00')).toBe(false);
@@ -108,10 +110,25 @@ describe('notifications domain', () => {
 			quietHoursStart: '22:00',
 			quietHoursEnd: '07:00'
 		};
-		const nightTime = new Date(2026, 5, 1, 23, 45);
+		// 20:45Z = 23:45 Europe/Bucharest (EEST)
+		const nightTime = new Date('2026-06-01T20:45:00.000Z');
 		expect(shouldPushRealTimeAlert('chat_message', quietPrefs, nightTime)).toBe(false);
 		expect(shouldPushRealTimeAlert('ride_reminder', quietPrefs, nightTime)).toBe(true);
 		expect(shouldPushRealTimeAlert('booking_cancelled', quietPrefs, nightTime)).toBe(true);
+	});
+
+	it('validates Web Push endpoints against SSRF and invalid URLs', () => {
+		expect(isValidWebPushEndpoint('https://fcm.googleapis.com/fcm/send/abc123')).toBe(true);
+		expect(isValidWebPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/xyz')).toBe(
+			true
+		);
+		expect(isValidWebPushEndpoint('http://fcm.googleapis.com/fcm/send/abc')).toBe(false);
+		expect(isValidWebPushEndpoint('https://localhost:8080/push')).toBe(false);
+		expect(isValidWebPushEndpoint('https://127.0.0.1/push')).toBe(false);
+		expect(isValidWebPushEndpoint('https://169.254.169.254/latest/meta-data')).toBe(false);
+		expect(isValidWebPushEndpoint('https://10.0.0.1/internal')).toBe(false);
+		expect(isValidWebPushEndpoint('https://192.168.1.5/admin')).toBe(false);
+		expect(isValidWebPushEndpoint('not-a-url')).toBe(false);
 	});
 
 	it('decides email alert eligibility only for critical booking/reminder types', () => {
@@ -144,20 +161,22 @@ describe('notifications domain', () => {
 		});
 	});
 
-	it('filters notifications by all, unread, and category', () => {
+	it('filters notifications by all, unread, reminder, and category', () => {
 		const items: NotificationItem[] = [
-			makeItem({ id: '1', category: 'booking', readAt: null }),
+			makeItem({ id: '1', category: 'booking', type: 'booking_requested', readAt: null }),
 			makeItem({
 				id: '2',
 				category: 'chat',
 				type: 'chat_message',
 				readAt: '2026-06-01T11:00:00.000Z'
 			}),
-			makeItem({ id: '3', category: 'system', type: 'system', readAt: null })
+			makeItem({ id: '3', category: 'system', type: 'system', readAt: null }),
+			makeItem({ id: '4', category: 'booking', type: 'ride_reminder', readAt: null })
 		];
-		expect(filterNotifications(items, 'all')).toHaveLength(3);
-		expect(filterNotifications(items, 'unread').map((i) => i.id)).toEqual(['1', '3']);
+		expect(filterNotifications(items, 'all')).toHaveLength(4);
+		expect(filterNotifications(items, 'unread').map((i) => i.id)).toEqual(['1', '3', '4']);
 		expect(filterNotifications(items, 'booking').map((i) => i.id)).toEqual(['1']);
+		expect(filterNotifications(items, 'reminder').map((i) => i.id)).toEqual(['4']);
 		expect(filterNotifications(items, 'chat').map((i) => i.id)).toEqual(['2']);
 		expect(filterNotifications(items, 'system').map((i) => i.id)).toEqual(['3']);
 	});

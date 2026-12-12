@@ -27,7 +27,9 @@ export interface RealtimeServerDeps {
 		token: string
 	) => Promise<{ id: string; name: string; email: string } | null>;
 	loadRide: (rideId: string) => Promise<RealtimeRideMeta | null>;
-	saveRideMessage: (input: Omit<RideChatMessage, 'id' | 'createdAt'>) => Promise<RideChatMessage>;
+	saveRideMessage: (
+		input: Omit<RideChatMessage, 'id' | 'createdAt'>
+	) => Promise<RideChatMessage & { _deduplicated?: boolean }>;
 	markRideAsRead: (userId: string, rideId: string) => Promise<string>;
 	notifyChatMessage: (params: {
 		recipientIds: string[];
@@ -167,7 +169,7 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 						? payload.clientId.trim()
 						: undefined;
 
-				const saved = await currentDeps.saveRideMessage({
+				const { _deduplicated, ...saved } = await currentDeps.saveRideMessage({
 					rideId: payload.rideId,
 					senderId: user.id,
 					senderName: user.name,
@@ -177,24 +179,28 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 				});
 
 				const participants = getRideChatParticipantIds(ride);
-				realtimeHub.publishMessage(payload.rideId, saved, participants);
+				if (!_deduplicated) {
+					realtimeHub.publishMessage(payload.rideId, saved, participants);
+				}
 				ack?.({ ok: true, message: saved });
 
 				// Notify only recipients who are NOT actively viewing this ride's chat right now
-				const offlineRecipients = participants.filter(
-					(uid) => uid !== user.id && !realtimeHub.isUserOnlineInRide(payload.rideId, uid)
-				);
-				if (offlineRecipients.length > 0) {
-					void currentDeps
-						.notifyChatMessage({
-							recipientIds: offlineRecipients,
-							senderName: user.name,
-							rideId: payload.rideId,
-							origin: ride.origin,
-							destination: ride.destination,
-							content
-						})
-						.catch(() => {});
+				if (!_deduplicated) {
+					const offlineRecipients = participants.filter(
+						(uid) => uid !== user.id && !realtimeHub.isUserOnlineInRide(payload.rideId, uid)
+					);
+					if (offlineRecipients.length > 0) {
+						void currentDeps
+							.notifyChatMessage({
+								recipientIds: offlineRecipients,
+								senderName: user.name,
+								rideId: payload.rideId,
+								origin: ride.origin,
+								destination: ride.destination,
+								content
+							})
+							.catch(() => {});
+					}
 				}
 			} catch (err) {
 				const message =
@@ -249,6 +255,12 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 				assertCanAccessRideChat(ride, user.id);
 
 				const readAt = await currentDeps.markRideAsRead(user.id, payload.rideId);
+				if (lastReadByKey.size > 500) {
+					const cutoff = Date.now() - 5000;
+					for (const [k, v] of lastReadByKey.entries()) {
+						if (v.ts < cutoff) lastReadByKey.delete(k);
+					}
+				}
 				lastReadByKey.set(throttleKey, { ts: Date.now(), readAt });
 				const participants = getRideChatParticipantIds(ride);
 				realtimeHub.publishRead(

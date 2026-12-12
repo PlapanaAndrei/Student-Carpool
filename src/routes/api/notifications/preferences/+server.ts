@@ -21,7 +21,7 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 	}
 
 	const body = await request.json().catch(() => null);
-	if (!body || typeof body !== 'object') {
+	if (!body || typeof body !== 'object' || Array.isArray(body)) {
 		throw error(400, 'Invalid JSON payload');
 	}
 
@@ -39,20 +39,23 @@ export const PATCH: RequestHandler = async ({ locals, request }) => {
 	] as const;
 
 	for (const field of boolFields) {
-		if (typeof raw[field] === 'boolean') {
+		if (field in raw) {
+			if (typeof raw[field] !== 'boolean') {
+				throw error(400, `Field '${field}' must be a boolean`);
+			}
 			patch[field] = raw[field];
 		}
 	}
 
-	if (typeof raw.quietHoursStart === 'string') {
-		if (!isValidClockTime(raw.quietHoursStart)) {
+	if ('quietHoursStart' in raw) {
+		if (typeof raw.quietHoursStart !== 'string' || !isValidClockTime(raw.quietHoursStart)) {
 			throw error(400, 'Invalid quietHoursStart (expected HH:MM)');
 		}
 		patch.quietHoursStart = raw.quietHoursStart;
 	}
 
-	if (typeof raw.quietHoursEnd === 'string') {
-		if (!isValidClockTime(raw.quietHoursEnd)) {
+	if ('quietHoursEnd' in raw) {
+		if (typeof raw.quietHoursEnd !== 'string' || !isValidClockTime(raw.quietHoursEnd)) {
 			throw error(400, 'Invalid quietHoursEnd (expected HH:MM)');
 		}
 		patch.quietHoursEnd = raw.quietHoursEnd;
