@@ -28,6 +28,7 @@ export interface RawBookingRow {
 	passengerId: string;
 	status: BookingStatus;
 	createdAt: Date;
+	pricePerSeat?: number;
 }
 
 export interface TimeSeriesPoint {
@@ -124,7 +125,10 @@ export function getPreviousRangeWindow(
 }
 
 function toIsoDay(date: Date): string {
-	return date.toISOString().slice(0, 10);
+	const y = date.getFullYear();
+	const m = String(date.getMonth() + 1).padStart(2, '0');
+	const d = String(date.getDate()).padStart(2, '0');
+	return `${y}-${m}-${d}`;
 }
 
 function round1(value: number): number {
@@ -150,7 +154,11 @@ const PEAK_SLOT_ORDER: PeakHourSlot[] = ['06-10', '10-14', '14-18', '18-22', '22
 
 function computeCoreMetrics(rides: RawRideRow[], bookings: RawBookingRow[]) {
 	let totalSeatsOffered = 0;
-	for (const r of rides) totalSeatsOffered += r.totalSeats;
+	for (const r of rides) {
+		if (r.status !== 'cancelled') {
+			totalSeatsOffered += r.totalSeats;
+		}
+	}
 
 	let acceptedBookings = 0;
 	let rejectedBookings = 0;
@@ -200,18 +208,24 @@ export function computeAnalyticsSummary(params: {
 		PEAK_SLOT_ORDER.map((slot) => [slot, { rides: 0, seats: 0 }])
 	);
 
+	let activeRidesCount = 0;
+
 	for (const r of rides) {
 		rideMap.set(r.id, r);
 		if (r.status === 'open') openRides += 1;
 		else if (r.status === 'completed') completedRides += 1;
 		else if (r.status === 'cancelled') cancelledRides += 1;
-		totalSeatsOffered += r.totalSeats;
-		totalPriceSum += r.pricePerSeat;
 
-		const slot = getPeakHourSlot(r.departureAt);
-		const bucket = peakMap.get(slot)!;
-		bucket.rides += 1;
-		bucket.seats += r.totalSeats;
+		if (r.status !== 'cancelled') {
+			activeRidesCount += 1;
+			totalSeatsOffered += r.totalSeats;
+			totalPriceSum += r.pricePerSeat;
+
+			const slot = getPeakHourSlot(r.departureAt);
+			const bucket = peakMap.get(slot)!;
+			bucket.rides += 1;
+			bucket.seats += r.totalSeats;
+		}
 	}
 
 	let acceptedBookings = 0;
@@ -226,9 +240,9 @@ export function computeAnalyticsSummary(params: {
 		if (b.status === 'accepted') {
 			acceptedBookings += 1;
 			acceptedByRide.set(b.rideId, (acceptedByRide.get(b.rideId) ?? 0) + 1);
-			const associatedRide = rideMap.get(b.rideId);
-			if (associatedRide) {
-				estimatedSharedCostRon += associatedRide.pricePerSeat;
+			const price = b.pricePerSeat ?? rideMap.get(b.rideId)?.pricePerSeat;
+			if (typeof price === 'number') {
+				estimatedSharedCostRon += price;
 			}
 		} else if (b.status === 'pending') {
 			pendingBookings += 1;
@@ -240,7 +254,7 @@ export function computeAnalyticsSummary(params: {
 	}
 
 	const core = computeCoreMetrics(rides, bookings);
-	const avgPricePerSeatRon = rides.length > 0 ? round1(totalPriceSum / rides.length) : 0;
+	const avgPricePerSeatRon = activeRidesCount > 0 ? round1(totalPriceSum / activeRidesCount) : 0;
 
 	let deltas: AnalyticsDeltas | null = null;
 	if (range !== 'all' && params.previousRides && params.previousBookings) {
@@ -301,6 +315,7 @@ export function computeAnalyticsSummary(params: {
 	// University breakdown
 	const uniMap = new Map<string, { rides: number; seats: number; accepted: number }>();
 	for (const r of rides) {
+		if (r.status === 'cancelled') continue;
 		const key = r.driverUniversity || 'Other';
 		const entry = uniMap.get(key) ?? { rides: 0, seats: 0, accepted: 0 };
 		entry.rides += 1;
@@ -325,6 +340,7 @@ export function computeAnalyticsSummary(params: {
 		{ origin: string; destination: string; rides: number; accepted: number; priceSum: number }
 	>();
 	for (const r of rides) {
+		if (r.status === 'cancelled') continue;
 		const key = `${r.origin.trim()} -> ${r.destination.trim()}`;
 		const entry = routeMap.get(key) ?? {
 			origin: r.origin.trim(),
@@ -384,7 +400,7 @@ export function computeAnalyticsSummary(params: {
  */
 export function escapeCsvCell(value: unknown): string {
 	let str = value === null || value === undefined ? '' : String(value);
-	if (/^[=+\-@\t\r]/.test(str)) {
+	if (/^[\t\r\n ]*[=+\-@]/.test(str)) {
 		str = `'${str}`;
 	}
 	if (/[",\n\r]/.test(str)) {

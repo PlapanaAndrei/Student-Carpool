@@ -26,6 +26,7 @@ export interface NotificationCountEvent {
 export interface JoinRideAck {
 	ok: boolean;
 	error?: string;
+	errorCode?: string;
 	onlineUserIds?: string[];
 }
 
@@ -33,6 +34,7 @@ export interface SendMessageAck {
 	ok: boolean;
 	message?: RideChatMessage;
 	error?: string;
+	errorCode?: string;
 }
 
 export interface MarkReadAck {
@@ -67,5 +69,7 @@ export interface SocketUserData {
 		id: string;
 		name: string;
 		email: string;
+		sessionId?: string;
+		expiresAtMs?: number;
 	};
 }

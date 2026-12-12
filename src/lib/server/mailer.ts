@@ -14,24 +14,40 @@ function escapeHtml(value: string): string {
 		.replace(/'/g, '&#39;');
 }
 
+let cachedTransporter: nodemailer.Transporter | null = null;
+let cachedTransporterKey = '';
+
+function getSmtpTransporter(): nodemailer.Transporter | null {
+	if (!env.SMTP_HOST) return null;
+	const port = Number(env.SMTP_PORT || 587);
+	const key = `${env.SMTP_HOST}:${port}:${env.SMTP_USER ?? ''}:${env.SMTP_PASS ?? ''}`;
+	if (cachedTransporter && cachedTransporterKey === key) {
+		return cachedTransporter;
+	}
+	cachedTransporter?.close();
+	cachedTransporter = nodemailer.createTransport({
+		pool: true,
+		maxConnections: 5,
+		host: env.SMTP_HOST,
+		port,
+		secure: port === 465,
+		auth:
+			env.SMTP_USER && env.SMTP_PASS
+				? { user: env.SMTP_USER, pass: env.SMTP_PASS }
+				: undefined
+	});
+	cachedTransporterKey = key;
+	return cachedTransporter;
+}
+
 async function sendMail(params: {
 	to: string;
 	subject: string;
 	text: string;
 	html: string;
 }): Promise<MailDeliveryResult> {
-	if (env.SMTP_HOST) {
-		const port = Number(env.SMTP_PORT || 587);
-		const transporter = nodemailer.createTransport({
-			host: env.SMTP_HOST,
-			port,
-			secure: port === 465,
-			auth:
-				env.SMTP_USER && env.SMTP_PASS
-					? { user: env.SMTP_USER, pass: env.SMTP_PASS }
-					: undefined
-		});
-
+	const transporter = getSmtpTransporter();
+	if (transporter) {
 		await transporter.sendMail({
 			from: env.SMTP_FROM || 'StudentCarpool <no-reply@studentcarpool.ro>',
 			to: params.to,

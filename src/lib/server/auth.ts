@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { and, desc, eq, gt, ne } from 'drizzle-orm';
 import type { Cookies } from '@sveltejs/kit';
+import { env } from '$env/dynamic/private';
 import { db } from '$lib/server/db';
 import {
 	appUser,
@@ -9,7 +10,20 @@ import {
 	userSession,
 	type AuthTokenPurpose
 } from '$lib/server/db/schema.carpool';
+import { realtimeHub } from '$lib/server/realtime/hub';
 import type { AppUser } from '$lib/server/users';
+
+export function getTrustedOrigin(fallbackUrl: URL): string {
+	const configured = (env.ORIGIN || env.APP_ORIGIN || '').trim();
+	if (configured) {
+		try {
+			return new URL(configured).origin;
+		} catch {
+			// Fall back to request URL if misconfigured
+		}
+	}
+	return fallbackUrl.origin;
+}
 
 const scrypt = promisify(scryptCb);
 const KEY_LENGTH = 64;
@@ -65,6 +79,14 @@ export async function createSession(
 	cookies: Cookies,
 	meta: { userAgent?: string; ipAddress?: string } = {}
 ): Promise<string> {
+	// Clean up any prior session cookie owned by this browser to prevent orphaned DB sessions
+	const previousToken = cookies.get(SESSION_COOKIE_NAME);
+	if (previousToken) {
+		const prevHash = hashToken(previousToken);
+		await db.delete(userSession).where(eq(userSession.id, prevHash)).catch(() => {});
+		realtimeHub.disconnectSession(prevHash);
+	}
+
 	const rawToken = randomBytes(32).toString('hex');
 	const tokenHash = hashToken(rawToken);
 	const now = new Date();
@@ -92,7 +114,7 @@ export async function createSession(
 
 export async function getSessionContext(
 	rawToken: string
-): Promise<{ user: AppUser; sessionId: string } | null> {
+): Promise<{ user: AppUser; sessionId: string; expiresAtMs: number } | null> {
 	const tokenHash = hashToken(rawToken);
 
 	const [row] = await db
@@ -124,6 +146,7 @@ export async function getSessionContext(
 
 	return {
 		sessionId: row.sessionId,
+		expiresAtMs: row.expiresAt.getTime(),
 		user: {
 			id: row.user.id,
 			name: row.user.name,
@@ -140,7 +163,9 @@ export async function invalidateSession(
 	cookies: Cookies
 ): Promise<void> {
 	if (rawToken) {
-		await db.delete(userSession).where(eq(userSession.id, hashToken(rawToken)));
+		const tokenHash = hashToken(rawToken);
+		await db.delete(userSession).where(eq(userSession.id, tokenHash));
+		realtimeHub.disconnectSession(tokenHash);
 	}
 	cookies.delete(SESSION_COOKIE_NAME, { path: '/' });
 }
@@ -178,7 +203,11 @@ export async function revokeUserSessionById(userId: string, sessionId: string): 
 		.delete(userSession)
 		.where(and(eq(userSession.id, sessionId), eq(userSession.userId, userId)))
 		.returning({ id: userSession.id });
-	return deleted.length > 0;
+	if (deleted.length > 0) {
+		realtimeHub.disconnectSession(sessionId);
+		return true;
+	}
+	return false;
 }
 
 export async function revokeAllUserSessions(
@@ -190,6 +219,9 @@ export async function revokeAllUserSessions(
 		: eq(userSession.userId, userId);
 
 	const deleted = await db.delete(userSession).where(condition).returning({ id: userSession.id });
+	if (deleted.length > 0) {
+		realtimeHub.disconnectUserSessions(userId, exceptSessionId);
+	}
 	return deleted.length;
 }
 
@@ -202,16 +234,18 @@ export async function issueAuthToken(
 	const tokenHash = hashToken(rawToken);
 	const expiresAt = new Date(Date.now() + ttlMs);
 
-	// Replace any previous unused token for the same user + purpose
-	await db
-		.delete(authToken)
-		.where(and(eq(authToken.userId, userId), eq(authToken.purpose, purpose)));
+	// Atomically replace any previous unused token for the same user + purpose
+	await db.transaction(async (tx) => {
+		await tx
+			.delete(authToken)
+			.where(and(eq(authToken.userId, userId), eq(authToken.purpose, purpose)));
 
-	await db.insert(authToken).values({
-		tokenHash,
-		userId,
-		purpose,
-		expiresAt
+		await tx.insert(authToken).values({
+			tokenHash,
+			userId,
+			purpose,
+			expiresAt
+		});
 	});
 
 	return rawToken;

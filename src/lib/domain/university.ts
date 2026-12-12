@@ -65,10 +65,29 @@ export const SUPPORTED_UNIVERSITIES: University[] = [
 	}
 ];
 
-export function isAuthorizedUniversityEmail(email: string): boolean {
-	if (!email || !email.includes('@')) return false;
+const EMAIL_LOCAL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$/;
+const EMAIL_DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
-	const domain = email.trim().split('@')[1]?.toLowerCase();
+function extractValidatedEmailDomain(email: string): string | null {
+	if (typeof email !== 'string') return null;
+	const trimmed = email.trim();
+	if (!trimmed || trimmed.length > 254) return null;
+
+	const parts = trimmed.split('@');
+	if (parts.length !== 2) return null;
+
+	const [local, rawDomain] = parts;
+	if (!local || !rawDomain) return null;
+	if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return null;
+	if (!EMAIL_LOCAL_RE.test(local)) return null;
+
+	const domain = rawDomain.toLowerCase();
+	if (!EMAIL_DOMAIN_RE.test(domain)) return null;
+	return domain;
+}
+
+export function isAuthorizedUniversityEmail(email: string): boolean {
+	const domain = extractValidatedEmailDomain(email);
 	if (!domain) return false;
 
 	// Reject generic public mail providers
@@ -82,13 +101,14 @@ export function isAuthorizedUniversityEmail(email: string): boolean {
 	if (isKnownUni) return true;
 
 	// Generic academic domain wildcard matching Romanian higher-education institutions
-	return domain.endsWith('.edu.ro') || domain.endsWith('.ac.ro');
+	return (
+		(domain.endsWith('.edu.ro') && domain.length > '.edu.ro'.length) ||
+		(domain.endsWith('.ac.ro') && domain.length > '.ac.ro'.length)
+	);
 }
 
 export function resolveUniversityByEmail(email: string): University | null {
-	if (!email || !email.includes('@')) return null;
-
-	const domain = email.trim().split('@')[1]?.toLowerCase();
+	const domain = extractValidatedEmailDomain(email);
 	if (!domain) return null;
 
 	return (

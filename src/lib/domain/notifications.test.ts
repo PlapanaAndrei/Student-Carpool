@@ -132,6 +132,8 @@ describe('notifications domain', () => {
 		expect(isValidWebPushEndpoint('https://169.254.169.254/latest/meta-data')).toBe(false);
 		expect(isValidWebPushEndpoint('https://10.0.0.1/internal')).toBe(false);
 		expect(isValidWebPushEndpoint('https://192.168.1.5/admin')).toBe(false);
+		expect(isValidWebPushEndpoint('https://evil-ssrf.example.com/push')).toBe(false);
+		expect(isValidWebPushEndpoint('https://web.push.apple.com/Q12345')).toBe(true);
 		expect(isValidWebPushEndpoint('not-a-url')).toBe(false);
 	});
 

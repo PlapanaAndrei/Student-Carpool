@@ -8,8 +8,10 @@ import {
 	type AuthenticationResponseJSON
 } from '@simplewebauthn/server';
 import { and, desc, eq } from 'drizzle-orm';
+import { DomainError } from '$lib/domain/types';
+import { getTrustedOrigin } from '$lib/server/auth';
 import { db } from '$lib/server/db';
-import { appUser, userPasskey } from '$lib/server/db/schema.carpool';
+import { userPasskey } from '$lib/server/db/schema.carpool';
 
 interface StoredChallenge {
 	challenge: string;
@@ -25,13 +27,16 @@ const challengeStore: Map<string, StoredChallenge> =
 	((g[CHALLENGE_KEY] = new Map<string, StoredChallenge>()) as Map<string, StoredChallenge>);
 
 const CHALLENGE_TTL_MS = 1000 * 60 * 5; // 5 minutes
+const MAX_CHALLENGES = 2000;
 const RP_NAME = 'StudentCarpool';
 
 function getRpConfig(url: URL) {
+	const trustedOrigin = getTrustedOrigin(url);
+	const parsed = new URL(trustedOrigin);
 	return {
 		rpName: RP_NAME,
-		rpID: url.hostname,
-		expectedOrigin: url.origin
+		rpID: parsed.hostname,
+		expectedOrigin: parsed.origin
 	};
 }
 
@@ -48,6 +53,10 @@ function saveChallenge(key: string, challenge: string, userId?: string) {
 	const now = Date.now();
 	for (const [k, v] of challengeStore.entries()) {
 		if (v.expiresAt <= now) challengeStore.delete(k);
+	}
+	if (challengeStore.size >= MAX_CHALLENGES) {
+		const firstKey = challengeStore.keys().next().value;
+		if (firstKey) challengeStore.delete(firstKey);
 	}
 	challengeStore.set(key, { challenge, userId, expiresAt: now + CHALLENGE_TTL_MS });
 }
@@ -130,7 +139,7 @@ export async function finishPasskeyRegistration(
 ) {
 	const stored = consumeChallenge(`reg:${userId}`);
 	if (!stored) {
-		throw new Error('Provocarea WebAuthn a expirat. Încearcă din nou.');
+		throw new DomainError('PASSKEY_CHALLENGE_EXPIRED', 'WebAuthn challenge expired.');
 	}
 
 	const { rpID, expectedOrigin } = getRpConfig(url);
@@ -143,13 +152,13 @@ export async function finishPasskeyRegistration(
 	});
 
 	if (!verification.verified || !verification.registrationInfo) {
-		throw new Error('Verificarea Passkey-ului a eșuat.');
+		throw new DomainError('PASSKEY_VERIFICATION_FAILED', 'Passkey verification failed.');
 	}
 
 	const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
 	const publicKeyB64 = Buffer.from(credential.publicKey).toString('base64url');
 	const transports = JSON.stringify(credential.transports ?? []);
-	const cleanName = label?.trim().slice(0, 60) || 'Dispozitiv Passkey';
+	const cleanName = label?.trim().slice(0, 60) || 'Passkey';
 
 	await db.insert(userPasskey).values({
 		id: credential.id,
@@ -165,35 +174,12 @@ export async function finishPasskeyRegistration(
 	return { id: credential.id, name: cleanName };
 }
 
-export async function beginPasskeyAuthentication(email: string | undefined, url: URL) {
+export async function beginPasskeyAuthentication(_email: string | undefined, url: URL) {
 	const { rpID } = getRpConfig(url);
-	let allowCredentials: { id: string; transports?: AuthenticatorTransportFuture[] }[] | undefined;
 
-	if (email && email.trim()) {
-		const [user] = await db
-			.select({ id: appUser.id })
-			.from(appUser)
-			.where(eq(appUser.email, email.trim().toLowerCase()))
-			.limit(1);
-
-		if (user) {
-			const keys = await db
-				.select({ id: userPasskey.id, transports: userPasskey.transports })
-				.from(userPasskey)
-				.where(eq(userPasskey.userId, user.id));
-
-			if (keys.length > 0) {
-				allowCredentials = keys.map((k) => ({
-					id: k.id,
-					transports: parseTransports(k.transports)
-				}));
-			}
-		}
-	}
-
+	// Use discoverable credentials (omit allowCredentials) to prevent unauthenticated account/credential enumeration
 	const options = await generateAuthenticationOptions({
 		rpID,
-		allowCredentials,
 		userVerification: 'preferred'
 	});
 
@@ -208,9 +194,13 @@ export async function finishPasskeyAuthentication(
 	response: AuthenticationResponseJSON,
 	url: URL
 ): Promise<{ userId: string }> {
+	if (!response || typeof response.id !== 'string' || !response.id.trim()) {
+		throw new DomainError('INVALID_PAYLOAD', 'Invalid passkey response.');
+	}
+
 	const stored = consumeChallenge(`auth:${challengeId}`);
 	if (!stored) {
-		throw new Error('Sesiunea de autentificare Passkey a expirat. Încearcă din nou.');
+		throw new DomainError('PASSKEY_CHALLENGE_EXPIRED', 'Passkey authentication challenge expired.');
 	}
 
 	const [passkey] = await db
@@ -220,7 +210,7 @@ export async function finishPasskeyAuthentication(
 		.limit(1);
 
 	if (!passkey) {
-		throw new Error('Passkey-ul nu este asociat niciunui cont.');
+		throw new DomainError('PASSKEY_NOT_FOUND', 'Passkey is not associated with any account.');
 	}
 
 	const { rpID, expectedOrigin } = getRpConfig(url);
@@ -239,7 +229,7 @@ export async function finishPasskeyAuthentication(
 	});
 
 	if (!verification.verified) {
-		throw new Error('Autentificarea cu Passkey a eșuat.');
+		throw new DomainError('PASSKEY_VERIFICATION_FAILED', 'Passkey authentication failed.');
 	}
 
 	await db

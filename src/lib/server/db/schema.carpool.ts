@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
 	boolean,
 	index,
@@ -6,7 +7,8 @@ import {
 	primaryKey,
 	real,
 	text,
-	timestamp
+	timestamp,
+	uniqueIndex
 } from 'drizzle-orm/pg-core';
 import type { BookingStatus, RideStatus } from '$lib/domain/types';
 import type { ChatRole } from '$lib/domain/chat';
@@ -125,7 +127,10 @@ export const booking = pgTable(
 	},
 	(table) => [
 		index('booking_ride_idx').on(table.rideId),
-		index('booking_passenger_idx').on(table.passengerId)
+		index('booking_passenger_idx').on(table.passengerId),
+		uniqueIndex('booking_active_unique_idx')
+			.on(table.rideId, table.passengerId)
+			.where(sql`${table.status} IN ('pending', 'accepted')`)
 	]
 );
 
@@ -147,7 +152,12 @@ export const rideMessage = pgTable(
 		clientId: text('client_id'),
 		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 	},
-	(table) => [index('ride_message_ride_created_idx').on(table.rideId, table.createdAt)]
+	(table) => [
+		index('ride_message_ride_created_idx').on(table.rideId, table.createdAt),
+		uniqueIndex('ride_message_client_id_unique_idx')
+			.on(table.rideId, table.senderId, table.clientId)
+			.where(sql`${table.clientId} IS NOT NULL`)
+	]
 );
 
 export const chatReadCursor = pgTable(
@@ -188,7 +198,9 @@ export const notification = pgTable(
 	(table) => [
 		index('notification_user_created_idx').on(table.userId, table.createdAt),
 		index('notification_user_read_idx').on(table.userId, table.readAt),
-		index('notification_user_dedupe_idx').on(table.userId, table.dedupeKey)
+		uniqueIndex('notification_user_dedupe_idx')
+			.on(table.userId, table.dedupeKey)
+			.where(sql`${table.dedupeKey} IS NOT NULL`)
 	]
 );
 

@@ -94,12 +94,17 @@ describe('validateLoginInput & sanitizeRedirectPath', () => {
 		expect(codeOf(() => validateLoginInput({ email: 'a@s.unibuc.ro', password: '' }))).toBe(
 			'INVALID_PASSWORD'
 		);
+		expect(
+			codeOf(() => validateLoginInput({ email: 'a@s.unibuc.ro', password: 'x'.repeat(200) }))
+		).toBe('PASSWORD_TOO_LONG');
 	});
 
-	test('prevents open redirects', () => {
+	test('prevents open redirects including backslash and control char bypasses', () => {
 		expect(sanitizeRedirectPath('/chat?ride=1')).toBe('/chat?ride=1');
 		expect(sanitizeRedirectPath('https://evil.com')).toBe('/');
 		expect(sanitizeRedirectPath('//evil.com')).toBe('/');
+		expect(sanitizeRedirectPath('/\\evil.com')).toBe('/');
+		expect(sanitizeRedirectPath('/\t/evil.com')).toBe('/');
 		expect(sanitizeRedirectPath(null)).toBe('/');
 	});
 });

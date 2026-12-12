@@ -87,16 +87,28 @@ export function assertDriverCanManageRide(ride: { driverId: string }, userId: st
 	}
 }
 
+export function assertRideIsOpenAndUpcoming(
+	ride: { status: string; departureAt: Date },
+	now: Date = new Date()
+): void {
+	if (ride.status !== 'open') {
+		throw new DomainError('RIDE_NOT_OPEN', 'This ride is no longer open.');
+	}
+	if (ride.departureAt.getTime() <= now.getTime()) {
+		throw new DomainError('RIDE_DEPARTED', 'Cannot modify or delete a ride that has already departed.');
+	}
+}
+
 export function validateUpdateRideInput(
 	input: CreateRideInput,
-	acceptedSeatsCount: number,
+	occupiedSeatsCount: number,
 	now: Date = new Date()
 ): ValidatedRideInput {
 	const validated = validateCreateRideInput(input, now);
-	if (validated.totalSeats < acceptedSeatsCount) {
+	if (validated.totalSeats < occupiedSeatsCount) {
 		throw new DomainError(
 			'SEATS_BELOW_ACCEPTED',
-			`Total seats cannot be lower than the ${acceptedSeatsCount} already accepted passenger(s).`
+			`Total seats cannot be lower than the ${occupiedSeatsCount} currently reserved seat(s).`
 		);
 	}
 	return validated;

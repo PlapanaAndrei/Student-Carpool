@@ -144,6 +144,7 @@ describe('analytics domain', () => {
 		expect(escapeCsvCell('+1+1')).toBe("'+1+1");
 		expect(escapeCsvCell('-2+3')).toBe("'-2+3");
 		expect(escapeCsvCell('@SUM(A1)')).toBe("'@SUM(A1)");
+		expect(escapeCsvCell('  =1+1')).toBe("'  =1+1");
 
 		const doc = buildCsvDocument(['Name', 'Value'], [['Ana', 10]]);
 		expect(doc.startsWith('\uFEFF')).toBe(true);

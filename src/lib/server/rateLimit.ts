@@ -16,11 +16,22 @@ const buckets: Map<string, Bucket> =
 	(g[RATE_LIMIT_KEY] as Map<string, Bucket> | undefined) ??
 	((g[RATE_LIMIT_KEY] = new Map<string, Bucket>()) as Map<string, Bucket>);
 
+const MAX_BUCKETS = 10_000;
+
 function pruneExpired(now: number) {
 	if (buckets.size < 500) return;
 	for (const [key, bucket] of buckets.entries()) {
 		if (bucket.resetAt <= now) {
 			buckets.delete(key);
+		}
+	}
+	if (buckets.size >= MAX_BUCKETS) {
+		// Evict oldest insertion-order entries to keep memory bounded under high-cardinality traffic
+		const excess = buckets.size - Math.floor(MAX_BUCKETS * 0.8);
+		let removed = 0;
+		for (const key of buckets.keys()) {
+			buckets.delete(key);
+			if (++removed >= excess) break;
 		}
 	}
 }
@@ -62,6 +73,7 @@ export function recordRateLimitHit(
 	windowMs: number,
 	now: number = Date.now()
 ): number {
+	pruneExpired(now);
 	const existing = buckets.get(key);
 	if (!existing || existing.resetAt <= now) {
 		buckets.set(key, { count: 1, resetAt: now + windowMs });

@@ -151,7 +151,7 @@ export function validateRegistrationInput(input: RegistrationInput): ValidatedRe
 
 export function validateLoginInput(input: LoginInput): ValidatedLogin {
 	const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-	if (!email || !email.includes('@')) {
+	if (!email || !email.includes('@') || email.length > 254) {
 		throw new DomainError('INVALID_EMAIL', 'Introdu o adresă de e-mail validă.');
 	}
 
@@ -159,14 +159,29 @@ export function validateLoginInput(input: LoginInput): ValidatedLogin {
 	if (!password) {
 		throw new DomainError('INVALID_PASSWORD', 'Introdu parola contului.');
 	}
+	if (password.length > MAX_PASSWORD_LENGTH) {
+		throw new DomainError(
+			'PASSWORD_TOO_LONG',
+			`Parola nu poate depăși ${MAX_PASSWORD_LENGTH} de caractere.`
+		);
+	}
 
 	return { email, password };
 }
 
 export function sanitizeRedirectPath(raw: string | null | undefined): string {
 	if (!raw) return '/';
-	if (raw.startsWith('/') && !raw.startsWith('//')) {
-		return raw;
+	if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) {
+		return '/';
 	}
-	return '/';
+	if (raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) {
+		return '/';
+	}
+	try {
+		const parsed = new URL(raw, 'http://localhost');
+		if (parsed.origin !== 'http://localhost') return '/';
+		return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+	} catch {
+		return '/';
+	}
 }

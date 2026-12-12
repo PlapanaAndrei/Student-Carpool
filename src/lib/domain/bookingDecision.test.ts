@@ -55,4 +55,30 @@ describe('respondToBooking', () => {
 			'PENDING_BOOKING_NOT_FOUND'
 		);
 	});
+
+	test('blocks accepting bookings beyond totalSeats, on departed rides, or on closed rides', () => {
+		const fullRide: Ride = {
+			...ride,
+			totalSeats: 1,
+			bookings: [
+				{ id: 'b1', passengerId: 'p1', status: 'pending' },
+				{ id: 'b2', passengerId: 'p2', status: 'accepted' }
+			]
+		};
+		expect(codeOf(() => respondToBooking(fullRide, 'driver', 'b1', 'accept'))).toBe('RIDE_FULL');
+		// Rejecting is still allowed even when full
+		expect(respondToBooking(fullRide, 'driver', 'b1', 'reject').bookings[0].status).toBe(
+			'rejected'
+		);
+
+		const departedRide: Ride = { ...ride, departureAt: new Date('2020-01-01T10:00:00Z') };
+		expect(codeOf(() => respondToBooking(departedRide, 'driver', 'p1', 'accept'))).toBe(
+			'RIDE_DEPARTED'
+		);
+
+		const cancelledRide: Ride = { ...ride, status: 'cancelled' };
+		expect(codeOf(() => respondToBooking(cancelledRide, 'driver', 'p1', 'accept'))).toBe(
+			'RIDE_NOT_OPEN'
+		);
+	});
 });

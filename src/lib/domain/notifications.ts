@@ -119,21 +119,20 @@ export function isWithinQuietHours(
 	return current >= start || current < end;
 }
 
-const PRIVATE_HOST_PATTERNS = [
-	/^localhost$/i,
-	/\.localhost$/i,
-	/\.local$/i,
-	/\.internal$/i,
-	/^127\./,
-	/^10\./,
-	/^192\.168\./,
-	/^169\.254\./,
-	/^0\./,
-	/^172\.(1[6-9]|2\d|3[0-1])\./,
-	/^\[?::1\]?$/,
-	/^\[?fc[0-9a-f]{2}:/i,
-	/^\[?fd[0-9a-f]{2}:/i,
-	/^\[?fe80:/i
+const ALLOWED_WEB_PUSH_EXACT_HOSTS = new Set([
+	'fcm.googleapis.com',
+	'android.googleapis.com',
+	'updates.push.services.mozilla.com',
+	'push.services.mozilla.com',
+	'web.push.apple.com'
+]);
+
+const ALLOWED_WEB_PUSH_SUFFIXES = [
+	'.push.services.mozilla.com',
+	'.push.apple.com',
+	'.notify.windows.com',
+	'.push.samsungosp.com',
+	'.push.opera.com'
 ];
 
 export function isValidWebPushEndpoint(endpoint: string): boolean {
@@ -146,9 +145,11 @@ export function isValidWebPushEndpoint(endpoint: string): boolean {
 	}
 	if (parsed.protocol !== 'https:') return false;
 	if (parsed.username || parsed.password) return false;
+	if (parsed.port && parsed.port !== '443') return false;
 	const host = parsed.hostname.toLowerCase();
-	if (!host || !host.includes('.')) return false;
-	return !PRIVATE_HOST_PATTERNS.some((re) => re.test(host));
+	if (!host) return false;
+	if (ALLOWED_WEB_PUSH_EXACT_HOSTS.has(host)) return true;
+	return ALLOWED_WEB_PUSH_SUFFIXES.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
 }
 
 export function isUrgentNotification(type: NotificationType): boolean {

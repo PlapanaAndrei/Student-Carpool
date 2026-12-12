@@ -25,12 +25,16 @@ describe('University Domain & Academic Email Validation', () => {
 		expect(isAuthorizedUniversityEmail('cercetator@rectorat.edu.ro')).toBe(true);
 	});
 
-	it('rejects generic public commercial email providers', () => {
+	it('rejects generic public commercial email providers and malformed multi-@ bypasses', () => {
 		expect(isAuthorizedUniversityEmail('student@gmail.com')).toBe(false);
 		expect(isAuthorizedUniversityEmail('sofer@yahoo.com')).toBe(false);
 		expect(isAuthorizedUniversityEmail('test@outlook.com')).toBe(false);
 		expect(isAuthorizedUniversityEmail('invalid-email')).toBe(false);
 		expect(isAuthorizedUniversityEmail('')).toBe(false);
+		expect(isAuthorizedUniversityEmail('attacker@s.unibuc.ro@gmail.com')).toBe(false);
+		expect(isAuthorizedUniversityEmail('@s.unibuc.ro')).toBe(false);
+		expect(isAuthorizedUniversityEmail('student@.edu.ro')).toBe(false);
+		expect(isAuthorizedUniversityEmail('student@unibuc..ro')).toBe(false);
 	});
 
 	it('correctly maps university metadata by institutional domain', () => {
