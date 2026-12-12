@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Check from '@lucide/svelte/icons/check';
 	import * as m from '$lib/paraglide/messages';
 	import type { ActionData, PageData } from './$types';
 
@@ -10,8 +11,8 @@
 <div class="max-w-md mx-auto py-10">
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-6 sm:p-8 text-center space-y-4">
 		{#if data.status === 'verified' || data.status === 'already_verified'}
-			<div class="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-center mx-auto text-lg">
-				✓
+			<div class="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
+				<Check class="h-5 w-5" aria-hidden="true" />
 			</div>
 			<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.verify_confirmed_title()}</h1>
 			<p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">{m.verify_confirmed_subtitle()}</p>

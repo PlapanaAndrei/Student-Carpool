@@ -86,7 +86,7 @@
 	"chat_participant_one": "1 participant",
 	"chat_participant_many": "{count} participants",
 	"chat_no_messages_yet": "No messages yet",
-	"chat_back_to_list": "← Back to conversations",
+	"chat_back_to_list": "Back to conversations",
 	"chat_select_prompt": "Select a conversation on the left to view messages.",
 	"chat_login_title": "Sign in to access messages",
 	"chat_login_subtitle": "Sign in with your institutional account to view your ride conversations.",

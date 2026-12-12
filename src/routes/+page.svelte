@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import { fade } from 'svelte/transition';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Search from '@lucide/svelte/icons/search';
+	import Star from '@lucide/svelte/icons/star';
+	import X from '@lucide/svelte/icons/x';
 	import Modal from '$lib/components/Modal.svelte';
 	import RideChat from '$lib/components/RideChat.svelte';
 	import * as m from '$lib/paraglide/messages';
@@ -258,9 +263,10 @@
 						publishError = null;
 						showPublishForm = true;
 					}}
-					class="shrink-0 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+					class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
 				>
-					+ {m.rides_publish_btn()}
+					<Plus class="h-3.5 w-3.5" aria-hidden="true" />
+					{m.rides_publish_btn()}
 				</button>
 			{/if}
 		</div>
@@ -288,18 +294,21 @@
 					</div>
 
 					<div class="relative w-full sm:w-64">
+						<Search class="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
 						<input
 							type="text"
 							bind:value={searchQuery}
 							placeholder={m.rides_search_placeholder()}
-							class="w-full pl-3 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+							class="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 						/>
 						{#if searchQuery}
 							<button
+								type="button"
 								onclick={() => (searchQuery = '')}
-								class="absolute right-2.5 top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 text-xs"
+								aria-label={m.notif_toast_dismiss()}
+								class="absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 p-0.5"
 							>
-								✕
+								<X class="h-3.5 w-3.5" aria-hidden="true" />
 							</button>
 						{/if}
 					</div>
@@ -516,9 +525,10 @@
 					<button
 						type="button"
 						onclick={() => (showPublishForm = true)}
-						class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
+						class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
 					>
-						+ {m.rides_publish_btn()}
+						<Plus class="h-3.5 w-3.5" aria-hidden="true" />
+						{m.rides_publish_btn()}
 					</button>
 				{/if}
 			</div>
@@ -551,7 +561,7 @@
 
 								<h2 class="text-lg font-bold text-slate-900 dark:text-neutral-50 flex items-center gap-2 pt-1">
 									<span>{ride.origin}</span>
-									<span class="text-slate-400 font-normal">→</span>
+									<ArrowRight class="h-4 w-4 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
 									<span>{ride.destination}</span>
 								</h2>
 
@@ -590,7 +600,10 @@
 								<div>
 									<div class="flex items-center gap-2">
 										<span class="font-semibold text-slate-800 dark:text-neutral-100">{ride.driverName}</span>
-										<span class="text-amber-600 dark:text-amber-400 font-medium">★ {ride.driverRating}</span>
+										<span class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+											<Star class="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+											{ride.driverRating}
+										</span>
 									</div>
 									<p class="text-slate-500 dark:text-neutral-400 text-[11px]">{ride.driverFaculty}</p>
 								</div>

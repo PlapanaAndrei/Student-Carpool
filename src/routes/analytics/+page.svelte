@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Download from '@lucide/svelte/icons/download';
+	import Printer from '@lucide/svelte/icons/printer';
 	import type { AnalyticsRange, AnalyticsScope } from '$lib/domain/analytics';
 	import * as m from '$lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -196,29 +199,33 @@
 			<a
 				href={exportHref('summary')}
 				download
-				class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 			>
+				<Download class="h-3.5 w-3.5" aria-hidden="true" />
 				{m.analytics_export_summary()} (.csv)
 			</a>
 			<a
 				href={exportHref('rides')}
 				download
-				class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 			>
+				<Download class="h-3.5 w-3.5" aria-hidden="true" />
 				{m.analytics_export_rides()} (.csv)
 			</a>
 			<a
 				href={exportHref('bookings')}
 				download
-				class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 			>
+				<Download class="h-3.5 w-3.5" aria-hidden="true" />
 				{m.analytics_export_bookings()} (.csv)
 			</a>
 			<button
 				type="button"
 				onclick={() => window.print()}
-				class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+				class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
 			>
+				<Printer class="h-3.5 w-3.5" aria-hidden="true" />
 				{m.analytics_print_pdf()}
 			</button>
 		</div>
@@ -504,7 +511,11 @@
 							{#each summary.topRoutes as r (r.route)}
 								<tr class="hover:bg-slate-50/70 dark:hover:bg-neutral-900/60">
 									<td class="px-5 py-3 font-medium text-slate-900 dark:text-neutral-100">
-										{r.origin} → {r.destination}
+										<span class="inline-flex items-center gap-1.5">
+											<span>{r.origin}</span>
+											<ArrowRight class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
+											<span>{r.destination}</span>
+										</span>
 									</td>
 									<td class="px-3 py-3 text-right text-slate-600 dark:text-neutral-300">{r.rides}</td>
 									<td class="px-3 py-3 text-right text-slate-600 dark:text-neutral-300">{r.acceptedSeats}</td>

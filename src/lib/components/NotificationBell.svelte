@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
 	import { fly } from 'svelte/transition';
+	import Bell from '@lucide/svelte/icons/bell';
+	import X from '@lucide/svelte/icons/x';
 	import type { NotificationItem } from '$lib/domain/notifications';
 	import {
 		formatNotificationContent,
@@ -272,10 +274,7 @@
 		title={m.nav_notifications()}
 		class="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 hover:text-slate-900 dark:hover:text-white transition-colors"
 	>
-		<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-			<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-			<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-		</svg>
+		<Bell class="h-4 w-4" aria-hidden="true" />
 		{#if unreadCount > 0}
 			<span class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white ring-2 ring-white dark:ring-neutral-950">
 				{unreadCount > 99 ? '99+' : unreadCount}
@@ -417,9 +416,9 @@
 					type="button"
 					onclick={() => dismissToast(toast.key)}
 					aria-label={m.notif_toast_dismiss()}
-					class="text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200 text-xs leading-none p-1"
+					class="text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200 p-1"
 				>
-					✕
+					<X class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			</div>
 		{/each}

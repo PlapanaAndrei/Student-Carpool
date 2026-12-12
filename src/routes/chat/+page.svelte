@@ -1,5 +1,7 @@
 <script lang="ts">
 	import RideChat from '$lib/components/RideChat.svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { ChatTypingEvent } from '$lib/domain/chat';
@@ -163,8 +165,10 @@
 							: 'border-l-2 border-l-transparent'}"
 					>
 						<div class="flex items-start justify-between gap-2">
-							<p class="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate">
-								{conv.origin} → {conv.destination}
+							<p class="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
+								<span class="truncate">{conv.origin}</span>
+								<ArrowRight class="h-3 w-3 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
+								<span class="truncate">{conv.destination}</span>
 							</p>
 							{#if conv.lastMessage}
 								<span class="text-[10px] text-slate-400 shrink-0">
@@ -226,8 +230,9 @@
 					<button
 						type="button"
 						onclick={() => (mobileShowThread = false)}
-						class="text-xs font-semibold text-blue-600 dark:text-blue-400"
+						class="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400"
 					>
+						<ArrowLeft class="h-3.5 w-3.5" aria-hidden="true" />
 						{m.chat_back_to_list()}
 					</button>
 				</div>

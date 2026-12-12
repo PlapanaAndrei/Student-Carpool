@@ -13,6 +13,9 @@ export default defineConfig({
 			strategy: ['cookie', 'baseLocale']
 		})
 	],
+	ssr: {
+		noExternal: ['@lucide/svelte']
+	},
 	test: {
 		include: ['src/**/*.{test,spec}.{js,ts}', 'tdd/**/*.{test,spec}.{js,ts}']
 	}

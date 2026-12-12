@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import X from '@lucide/svelte/icons/x';
 	import * as m from '$lib/paraglide/messages';
 
 	type ModalSize = 'sm' | 'md' | 'lg';
@@ -155,9 +156,9 @@
 			type="button"
 			onclick={closeModal}
 			aria-label={m.notif_toast_dismiss()}
-			class="shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 dark:text-neutral-500 hover:bg-slate-100 dark:hover:bg-neutral-900 hover:text-slate-700 dark:hover:text-neutral-200 transition-colors text-sm"
+			class="shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 dark:text-neutral-500 hover:bg-slate-100 dark:hover:bg-neutral-900 hover:text-slate-700 dark:hover:text-neutral-200 transition-colors"
 		>
-			✕
+			<X class="h-4 w-4" aria-hidden="true" />
 		</button>
 	</div>
 

@@ -5,6 +5,13 @@
 	import { page } from '$app/state';
 	import { theme } from '$lib/client/theme.svelte';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
+	import Switch from '$lib/components/Switch.svelte';
+	import Bell from '@lucide/svelte/icons/bell';
+	import LogOut from '@lucide/svelte/icons/log-out';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Settings from '@lucide/svelte/icons/settings';
+	import Shield from '@lucide/svelte/icons/shield';
+	import Sun from '@lucide/svelte/icons/sun';
 	import * as m from '$lib/paraglide/messages';
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
@@ -167,33 +174,21 @@
 
 			<!-- Right controls: Theme switch + User profile dropdown -->
 			<div class="flex items-center gap-2 sm:gap-3">
-				<button
-					type="button"
-					role="switch"
-					aria-checked={theme.resolved === 'dark'}
-					aria-label={m.theme_toggle_label()}
+				<Switch
+					variant="icon"
+					checked={theme.resolved === 'dark'}
+					label={m.theme_toggle_label()}
 					title={m.theme_toggle_label()}
-					onclick={() => theme.toggle()}
-					class="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 p-1 transition-colors hover:border-slate-300 dark:border-neutral-700 dark:bg-neutral-900"
+					onchange={() => theme.toggle()}
 				>
-					<span class="sr-only">{m.theme_toggle_label()}</span>
-					<span
-						class="flex h-6 w-6 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm transition-transform dark:bg-black dark:text-amber-300 {theme.resolved === 'dark'
-							? 'translate-x-6'
-							: 'translate-x-0'}"
-					>
-						{#if theme.resolved === 'dark'}
-							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-								<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-							</svg>
+					{#snippet thumb(isDark)}
+						{#if isDark}
+							<Moon class="h-3.5 w-3.5" aria-hidden="true" />
 						{:else}
-							<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-								<circle cx="12" cy="12" r="4" />
-								<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-							</svg>
+							<Sun class="h-3.5 w-3.5" aria-hidden="true" />
 						{/if}
-					</span>
-				</button>
+					{/snippet}
+				</Switch>
 
 				{#if data.currentUser}
 					<NotificationBell
@@ -240,24 +235,27 @@
 									href="/notifications"
 									role="menuitem"
 									onclick={() => (menuOpen = false)}
-									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+									class="flex items-center gap-2.5 w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 								>
+									<Bell class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
 									{m.nav_notifications()}
 								</a>
 								<a
 									href="/settings"
 									role="menuitem"
 									onclick={() => (menuOpen = false)}
-									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+									class="flex items-center gap-2.5 w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 								>
+									<Settings class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
 									{m.nav_settings()}
 								</a>
 								<a
 									href="/settings/security"
 									role="menuitem"
 									onclick={() => (menuOpen = false)}
-									class="block w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
+									class="flex items-center gap-2.5 w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors"
 								>
+									<Shield class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
 									{m.nav_security()}
 								</a>
 							</div>
@@ -268,8 +266,9 @@
 									role="menuitem"
 									disabled={busy}
 									onclick={handleLogout}
-									class="w-full text-left px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50"
+									class="flex items-center gap-2.5 w-full text-left px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50"
 								>
+									<LogOut class="h-3.5 w-3.5" aria-hidden="true" />
 									{m.nav_logout()}
 								</button>
 							</div>

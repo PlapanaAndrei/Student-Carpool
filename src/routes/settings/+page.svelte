@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { theme, type ThemeMode } from '$lib/client/theme.svelte';
+	import Switch from '$lib/components/Switch.svelte';
 	import type { NotificationPreferences } from '$lib/domain/notifications';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
@@ -292,22 +293,11 @@
 
 			<div class="flex items-center gap-2.5 shrink-0">
 				<span class="text-xs font-medium text-slate-700 dark:text-neutral-300">{m.settings_theme_dark_toggle()}</span>
-				<button
-					type="button"
-					role="switch"
-					aria-checked={theme.resolved === 'dark'}
-					aria-label={m.settings_theme_dark_toggle()}
-					onclick={() => theme.toggle()}
-					class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors {theme.resolved === 'dark'
-						? 'bg-blue-600'
-						: 'bg-slate-200 dark:bg-neutral-800'}"
-				>
-					<span
-						class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {theme.resolved === 'dark'
-							? 'translate-x-6'
-							: 'translate-x-1'}"
-					></span>
-				</button>
+				<Switch
+					checked={theme.resolved === 'dark'}
+					label={m.settings_theme_dark_toggle()}
+					onchange={() => theme.toggle()}
+				/>
 			</div>
 		</div>
 
@@ -423,23 +413,12 @@
 						<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{pref.label}</p>
 						<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{pref.desc}</p>
 					</div>
-					<button
-						type="button"
-						role="switch"
-						aria-checked={notifPrefs[pref.key]}
-						aria-label={pref.label}
+					<Switch
+						checked={notifPrefs[pref.key]}
+						label={pref.label}
 						disabled={notifSaving}
-						onclick={() => patchNotifPrefs({ [pref.key]: !notifPrefs[pref.key] })}
-						class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs[pref.key]
-							? 'bg-blue-600'
-							: 'bg-slate-200 dark:bg-neutral-800'}"
-					>
-						<span
-							class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {notifPrefs[pref.key]
-								? 'translate-x-6'
-								: 'translate-x-1'}"
-						></span>
-					</button>
+						onchange={() => patchNotifPrefs({ [pref.key]: !notifPrefs[pref.key] })}
+					/>
 				</div>
 			{/each}
 
@@ -449,23 +428,12 @@
 					<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{m.settings_notif_push()}</p>
 					<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_push_desc()}</p>
 				</div>
-				<button
-					type="button"
-					role="switch"
-					aria-checked={notifPrefs.pushEnabled}
-					aria-label={m.settings_notif_push()}
+				<Switch
+					checked={notifPrefs.pushEnabled}
+					label={m.settings_notif_push()}
 					disabled={notifSaving}
-					onclick={togglePushNotifications}
-					class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs.pushEnabled
-						? 'bg-blue-600'
-						: 'bg-slate-200 dark:bg-neutral-800'}"
-				>
-					<span
-						class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {notifPrefs.pushEnabled
-							? 'translate-x-6'
-							: 'translate-x-1'}"
-					></span>
-				</button>
+					onchange={togglePushNotifications}
+				/>
 			</div>
 
 			<!-- Quiet Hours -->
@@ -475,23 +443,12 @@
 						<p class="text-xs font-semibold text-slate-800 dark:text-neutral-200">{m.settings_notif_quiet_hours()}</p>
 						<p class="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{m.settings_notif_quiet_hours_desc()}</p>
 					</div>
-					<button
-						type="button"
-						role="switch"
-						aria-checked={notifPrefs.quietHoursEnabled}
-						aria-label={m.settings_notif_quiet_hours()}
+					<Switch
+						checked={notifPrefs.quietHoursEnabled}
+						label={m.settings_notif_quiet_hours()}
 						disabled={notifSaving}
-						onclick={() => patchNotifPrefs({ quietHoursEnabled: !notifPrefs.quietHoursEnabled })}
-						class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 {notifPrefs.quietHoursEnabled
-							? 'bg-blue-600'
-							: 'bg-slate-200 dark:bg-neutral-800'}"
-					>
-						<span
-							class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform {notifPrefs.quietHoursEnabled
-								? 'translate-x-6'
-								: 'translate-x-1'}"
-						></span>
-					</button>
+						onchange={() => patchNotifPrefs({ quietHoursEnabled: !notifPrefs.quietHoursEnabled })}
+					/>
 				</div>
 
 				{#if notifPrefs.quietHoursEnabled}

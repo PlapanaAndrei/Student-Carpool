@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import Send from '@lucide/svelte/icons/send';
+	import X from '@lucide/svelte/icons/x';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import {
@@ -426,9 +428,10 @@
 			<button
 				type="button"
 				onclick={() => (errorMsg = null)}
-				class="text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 font-semibold ml-3"
+				aria-label={m.notif_toast_dismiss()}
+				class="text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 ml-3 p-0.5"
 			>
-				✕
+				<X class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 		</div>
 	{/if}
@@ -505,8 +508,9 @@
 				<button
 					type="submit"
 					disabled={sending || !draft.trim()}
-					class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
 				>
+					<Send class="h-3.5 w-3.5" aria-hidden="true" />
 					{m.chat_send()}
 				</button>
 			</div>

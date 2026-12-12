@@ -86,7 +86,7 @@
 	"chat_participant_one": "1 participant",
 	"chat_participant_many": "{count} participanți",
 	"chat_no_messages_yet": "Niciun mesaj încă",
-	"chat_back_to_list": "← Înapoi la conversații",
+	"chat_back_to_list": "Înapoi la conversații",
 	"chat_select_prompt": "Selectează o conversație din stânga pentru a vedea mesajele.",
 	"chat_login_title": "Autentifică-te pentru a accesa mesajele",
 	"chat_login_subtitle": "Conectează-te cu contul tău instituțional pentru a vedea conversațiile curselor tale.",
