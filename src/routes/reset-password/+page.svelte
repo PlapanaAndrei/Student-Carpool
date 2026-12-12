@@ -8,11 +8,17 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	let password = $state('');
+	let confirmPassword = $state('');
 	let showPassword = $state(false);
 	let submitting = $state(false);
 
 	let strength = $derived(evaluatePasswordStrength(password));
+	let passwordMismatch = $derived(confirmPassword.length > 0 && confirmPassword !== password);
 </script>
+
+<svelte:head>
+	<title>{m.auth_reset_title()} — StudentCarpool</title>
+</svelte:head>
 
 <div class="max-w-md mx-auto py-2 sm:py-8">
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
@@ -34,7 +40,7 @@
 			</div>
 
 			{#if form?.error}
-				<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
+				<div role="alert" class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
 					{form.error}
 				</div>
 			{/if}
@@ -59,6 +65,7 @@
 						</label>
 						<button
 							type="button"
+							aria-pressed={showPassword}
 							onclick={() => (showPassword = !showPassword)}
 							class="text-xs font-medium px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 						>
@@ -109,9 +116,16 @@
 						required
 						minlength="8"
 						autocomplete="new-password"
+						bind:value={confirmPassword}
+						aria-invalid={passwordMismatch}
 						placeholder={m.auth_confirm_password_placeholder()}
 						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
+					{#if passwordMismatch}
+						<p role="alert" class="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+							{m.auth_err_password_mismatch()}
+						</p>
+					{/if}
 				</div>
 
 				<button

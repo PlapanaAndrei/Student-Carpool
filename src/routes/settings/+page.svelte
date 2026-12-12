@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { theme, type ThemeMode } from '$lib/client/theme.svelte';
 	import Switch from '$lib/components/Switch.svelte';
 	import type { NotificationPreferences } from '$lib/domain/notifications';
@@ -124,25 +125,26 @@
 		if (notifPrefs.pushEnabled) {
 			notifSaving = true;
 			try {
-				let endpoint: string | undefined;
+				let activeSub: PushSubscription | null = null;
 				if ('serviceWorker' in navigator) {
 					const reg = await navigator.serviceWorker.getRegistration('/sw.js');
-					const sub = await reg?.pushManager.getSubscription();
-					if (sub) {
-						endpoint = sub.endpoint;
-						await sub.unsubscribe().catch(() => {});
-					}
+					activeSub = (await reg?.pushManager.getSubscription()) ?? null;
 				}
 				const res = await fetch('/api/notifications/push', {
 					method: 'DELETE',
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ endpoint, disableAll: true })
+					body: JSON.stringify({ endpoint: activeSub?.endpoint, disableAll: true })
 				});
 				if (res.ok) {
+					// Only unsubscribe browser PushSubscription after server deletion succeeds
+					if (activeSub) {
+						await activeSub.unsubscribe().catch(() => {});
+					}
 					const payload = await res.json();
 					if (payload.preferences) notifPrefs = payload.preferences;
 					else notifPrefs = { ...notifPrefs, pushEnabled: false };
 					showSavedBriefly();
+					await invalidateAll();
 				} else {
 					pushError = m.settings_notif_push_failed();
 				}
@@ -180,8 +182,10 @@
 			) {
 				const reg = await navigator.serviceWorker.register('/sw.js');
 				await navigator.serviceWorker.ready;
+				const existingSub = await reg.pushManager.getSubscription();
+				const createdFresh = !existingSub;
 				const sub =
-					(await reg.pushManager.getSubscription()) ??
+					existingSub ??
 					(await reg.pushManager.subscribe({
 						userVisibleOnly: true,
 						applicationServerKey: urlBase64ToUint8Array(vapidData.publicKey)
@@ -196,7 +200,11 @@
 					const payload = await res.json();
 					if (payload.preferences) notifPrefs = payload.preferences;
 					showSavedBriefly();
+					await invalidateAll();
 					return;
+				}
+				if (createdFresh) {
+					await sub.unsubscribe().catch(() => {});
 				}
 				pushError = m.settings_notif_push_failed();
 				return;
@@ -212,6 +220,7 @@
 				const payload = await res.json();
 				if (payload.preferences) notifPrefs = payload.preferences;
 				notifInfo = m.settings_notif_push_browser_only();
+				await invalidateAll();
 			} else {
 				pushError = m.settings_notif_push_failed();
 			}
@@ -223,6 +232,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{m.settings_title()} — StudentCarpool</title>
+</svelte:head>
+
 <div class="max-w-2xl mx-auto space-y-6">
 	<div>
 		<h1 class="text-2xl font-bold text-slate-900 dark:text-neutral-50">{m.settings_title()}</h1>
@@ -233,6 +246,7 @@
 	<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-300 w-fit max-w-full overflow-x-auto">
 		<a
 			href="/settings"
+			aria-current="page"
 			class="px-3 sm:px-3.5 py-1.5 rounded-md whitespace-nowrap shrink-0 bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm"
 		>
 			{m.settings_tab_personal()}
@@ -253,11 +267,11 @@
 		</div>
 
 		{#if form?.error}
-			<div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+			<div role="alert" class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
 				{form.error}
 			</div>
 		{:else if form?.saved}
-			<div class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+			<div role="status" class="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
 				{m.settings_saved_msg()}
 			</div>
 		{/if}
@@ -292,7 +306,7 @@
 
 			<div>
 				<label for="faculty" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
-					{m.auth_faculty_label()} <span class="font-normal text-slate-400">{m.auth_optional()}</span>
+					{m.auth_faculty_label()} <span class="font-normal text-slate-500 dark:text-neutral-400">{m.auth_optional()}</span>
 				</label>
 				<input
 					id="faculty"

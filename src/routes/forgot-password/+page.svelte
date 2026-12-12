@@ -7,6 +7,10 @@
 	let submitting = $state(false);
 </script>
 
+<svelte:head>
+	<title>{m.auth_forgot_title()} — StudentCarpool</title>
+</svelte:head>
+
 <div class="max-w-md mx-auto py-2 sm:py-8">
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
 		<div class="mb-6">
@@ -15,13 +19,19 @@
 		</div>
 
 		{#if form?.error}
-			<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
+			<div
+				role="alert"
+				class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words"
+			>
 				{form.error}
 			</div>
 		{/if}
 
 		{#if form?.submitted}
-			<div class="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed break-words">
+			<div
+				role="status"
+				class="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed break-words"
+			>
 				{form.message}
 			</div>
 		{:else}

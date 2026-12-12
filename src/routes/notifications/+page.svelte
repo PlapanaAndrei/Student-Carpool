@@ -11,11 +11,13 @@
 	import Settings from '@lucide/svelte/icons/settings';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { realtime } from '$lib/client/realtime.svelte';
+	import Modal from '$lib/components/Modal.svelte';
 	import {
 		filterNotifications,
 		type NotificationFilter,
 		type NotificationItem
 	} from '$lib/domain/notifications';
+	import { localizeApiError } from '$lib/i18n/domainErrors';
 	import {
 		formatFullNotificationDate,
 		formatNotificationContent,
@@ -35,6 +37,7 @@
 	let hasMore = $state<boolean>(untrack(() => data.hasMore));
 	let activeFilter = $state<NotificationFilter>('all');
 	let busy = $state(false);
+	let showClearAllModal = $state(false);
 	let loadingMore = $state(false);
 	let actionBusyId = $state<string | null>(null);
 	let actionBusyDecision = $state<'accept' | 'reject' | null>(null);
@@ -42,9 +45,15 @@
 	let nowMs = $state(Date.now());
 
 	$effect(() => {
-		items = data.notifications;
-		unreadCount = data.unreadCount;
-		hasMore = data.hasMore;
+		const nextNotifications = data.notifications;
+		const nextHasMore = data.hasMore;
+		const nextUnreadCount = data.unreadCount;
+		// Only reset from page data when user hasn't paginated past the first page
+		if (untrack(() => items.length) <= PAGE_SIZE) {
+			items = nextNotifications;
+			hasMore = nextHasMore;
+		}
+		unreadCount = nextUnreadCount;
 	});
 
 	// Keep relative timestamps fresh while viewing the page
@@ -113,13 +122,15 @@
 		};
 	});
 
-	// Resync on Socket.IO reconnect
-	let lastHandledConnectCount = untrack(() => realtime.connectCount);
+	// Resync on actual Socket.IO reconnect (not initial SSR hydration)
+	let lastHandledReconnectCount = untrack(() => realtime.reconnectCount);
 	$effect(() => {
-		const count = realtime.connectCount;
-		if (count <= lastHandledConnectCount) return;
-		lastHandledConnectCount = count;
-		void syncPageFromServer();
+		const count = realtime.reconnectCount;
+		if (count <= lastHandledReconnectCount) return;
+		lastHandledReconnectCount = count;
+		const ac = new AbortController();
+		void syncPageFromServer(ac.signal);
+		return () => ac.abort();
 	});
 
 	let hasReadItems = $derived(items.some((i) => Boolean(i.readAt)));
@@ -246,7 +257,7 @@
 				await invalidateAll();
 			} else {
 				const payload = await res.json().catch(() => null);
-				pageError = payload?.message || m.notif_action_failed();
+				pageError = localizeApiError(payload?.error, m.notif_action_failed());
 				void syncPageFromServer();
 			}
 		} catch {
@@ -393,6 +404,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{m.notif_title()} — StudentCarpool</title>
+</svelte:head>
+
 <div class="max-w-3xl mx-auto space-y-6">
 	<div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
 		<div>
@@ -425,7 +440,7 @@
 				<button
 					type="button"
 					disabled={busy}
-					onclick={clearAll}
+					onclick={() => (showClearAllModal = true)}
 					class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-rose-200 dark:border-rose-900/70 bg-white dark:bg-neutral-950 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
 				>
 					{m.notif_clear_all()}
@@ -494,9 +509,9 @@
 			</div>
 		{:else}
 			{#each groupedItems as group (group.key)}
-				<div class="px-4 sm:px-5 py-2 bg-slate-50/80 dark:bg-neutral-900/70 border-b border-slate-100 dark:border-neutral-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
+				<h2 class="px-4 sm:px-5 py-2 bg-slate-50/80 dark:bg-neutral-900/70 border-b border-slate-100 dark:border-neutral-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
 					{group.label}
-				</div>
+				</h2>
 				<ul class="divide-y divide-slate-100 dark:divide-neutral-800">
 					{#each group.entries as item (item.id)}
 						{@const content = formatNotificationContent(item)}
@@ -541,7 +556,7 @@
 											</span>
 											<span
 												title={formatFullNotificationDate(item.createdAt)}
-												class="text-[11px] text-slate-400 dark:text-neutral-500"
+												class="text-[11px] tabular-nums text-slate-500 dark:text-neutral-400"
 											>
 												{formatRelativeNotificationTime(item.createdAt, nowMs)}
 											</span>
@@ -612,24 +627,53 @@
 					{/each}
 				</ul>
 			{/each}
+		{/if}
 
-			{#if hasMore}
-				<div class="px-4 py-3 border-t border-slate-100 dark:border-neutral-800 text-center">
-					<button
-						type="button"
-						disabled={loadingMore}
-						onclick={loadMore}
-						class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
-					>
-						{#if loadingMore}
-							<Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-							{m.notif_loading_more()}
-						{:else}
-							{m.notif_load_more()}
-						{/if}
-					</button>
-				</div>
-			{/if}
+		{#if hasMore}
+			<div class="px-4 py-3 border-t border-slate-100 dark:border-neutral-800 text-center">
+				<button
+					type="button"
+					disabled={loadingMore}
+					onclick={loadMore}
+					class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+				>
+					{#if loadingMore}
+						<Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+						{m.notif_loading_more()}
+					{:else}
+						{m.notif_load_more()}
+					{/if}
+				</button>
+			</div>
 		{/if}
 	</div>
+
+	<Modal bind:open={showClearAllModal} title={m.notif_clear_all_title()} size="sm">
+		<div class="space-y-4">
+			<p class="text-sm text-slate-600 dark:text-neutral-300 leading-relaxed">
+				{m.notif_clear_all_confirm()}
+			</p>
+			<div class="flex items-center justify-end gap-2 pt-2">
+				<button
+					type="button"
+					onclick={() => (showClearAllModal = false)}
+					disabled={busy}
+					class="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50"
+				>
+					{m.common_cancel()}
+				</button>
+				<button
+					type="button"
+					disabled={busy}
+					onclick={async () => {
+						showClearAllModal = false;
+						await clearAll();
+					}}
+					class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition-colors disabled:opacity-50"
+				>
+					{m.notif_clear_all()}
+				</button>
+			</div>
+		</div>
+	</Modal>
 </div>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
+	import { navigating } from '$app/state';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Download from '@lucide/svelte/icons/download';
 	import Printer from '@lucide/svelte/icons/printer';
@@ -119,7 +120,11 @@
 	}
 </script>
 
-<div class="space-y-6">
+<svelte:head>
+	<title>{m.analytics_title()} — StudentCarpool</title>
+</svelte:head>
+
+<div class="space-y-6 transition-opacity {navigating.to ? 'opacity-60' : 'opacity-100'}">
 	<!-- Header & Controls -->
 	<div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
 		<div>
@@ -135,7 +140,7 @@
 					value={summary.university ?? ''}
 					onchange={(e) =>
 						navigateFilters(summary.range, summary.scope, e.currentTarget.value || null)}
-					class="w-full sm:w-auto sm:max-w-[240px] min-w-0 truncate rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-950 px-3 py-1.5 text-base sm:text-xs font-medium text-slate-700 dark:text-neutral-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="w-full sm:w-auto sm:max-w-[240px] min-w-0 truncate rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-1.5 text-base sm:text-xs font-medium text-slate-700 dark:text-neutral-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				>
 					<option value="">{m.analytics_all_universities()}</option>
 					{#each summary.availableUniversities as uni (uni)}
@@ -148,6 +153,7 @@
 			<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-400 max-w-full overflow-x-auto">
 				<button
 					type="button"
+					aria-pressed={summary.scope === 'platform'}
 					onclick={() => navigateFilters(summary.range, 'platform')}
 					class="px-3 py-1.5 rounded-md whitespace-nowrap transition-colors {summary.scope === 'platform'
 						? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm'
@@ -157,6 +163,7 @@
 				</button>
 				<button
 					type="button"
+					aria-pressed={summary.scope === 'mine'}
 					onclick={() => navigateFilters(summary.range, 'mine')}
 					class="px-3 py-1.5 rounded-md whitespace-nowrap transition-colors {summary.scope === 'mine'
 						? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm'
@@ -176,6 +183,7 @@
 				] as r (r.id)}
 					<button
 						type="button"
+						aria-pressed={summary.range === r.id}
 						onclick={() => navigateFilters(r.id as AnalyticsRange, summary.scope)}
 						class="px-2 sm:px-2.5 py-1.5 rounded-md whitespace-nowrap shrink-0 transition-colors {summary.range === r.id
 							? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm'
@@ -230,7 +238,7 @@
 	</div>
 
 	<!-- KPI Grid -->
-	<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+	<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
 		<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-4 sm:p-5 shadow-sm">
 			<p class="text-xs font-medium text-slate-500 dark:text-neutral-400">{m.analytics_kpi_rides()}</p>
 			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
@@ -318,9 +326,11 @@
 					{m.analytics_empty()}
 				</div>
 			{:else}
+				{@const plotWidth = Math.max(420, summary.timeSeries.length * 36)}
+				{@const axisOffset = 28}
 				<div class="w-full overflow-x-auto pb-1">
 					<svg
-						viewBox="0 0 {Math.max(420, summary.timeSeries.length * 36)} 190"
+						viewBox="0 0 {plotWidth + axisOffset} 190"
 						style="min-width: {Math.max(360, summary.timeSeries.length * 30)}px"
 						class="w-full h-48"
 						role="img"
@@ -328,9 +338,18 @@
 					>
 						{#each [0, 0.5, 1] as ratio}
 							{@const y = 155 - ratio * 130}
+							{@const tickVal = Math.round(maxDailyValue * ratio)}
+							<text
+								x="22"
+								y={y + 3}
+								text-anchor="end"
+								class="fill-slate-500 dark:fill-neutral-400 text-[9px] tabular-nums"
+							>
+								{tickVal}
+							</text>
 							<line
-								x1="0"
-								x2={Math.max(420, summary.timeSeries.length * 36)}
+								x1={axisOffset}
+								x2={plotWidth + axisOffset}
 								y1={y}
 								y2={y}
 								class="stroke-slate-200 dark:stroke-neutral-800"
@@ -340,13 +359,20 @@
 						{/each}
 
 						{#each summary.timeSeries as pt, idx (pt.date)}
-							{@const slotWidth = Math.max(420, summary.timeSeries.length * 36) / summary.timeSeries.length}
-							{@const x = idx * slotWidth + slotWidth * 0.18}
+							{@const slotWidth = plotWidth / summary.timeSeries.length}
+							{@const x = axisOffset + idx * slotWidth + slotWidth * 0.18}
 							{@const barW = Math.max(6, Math.min(14, slotWidth * 0.28))}
 							{@const rideH = (pt.rides / maxDailyValue) * 130}
 							{@const bookH = (pt.bookings / maxDailyValue) * 130}
-							<g>
-								<title>{pt.date}: {pt.rides} rides, {pt.bookings} bookings ({pt.accepted} accepted)</title>
+							<g class="transition-opacity hover:opacity-80">
+								<title>
+									{m.analytics_tooltip_day({
+										date: pt.date,
+										rides: String(pt.rides),
+										bookings: String(pt.bookings),
+										accepted: String(pt.accepted)
+									})}
+								</title>
 								<rect
 									x={x}
 									y={155 - rideH}
@@ -368,7 +394,7 @@
 										x={x + barW + 1}
 										y="175"
 										text-anchor="middle"
-										class="fill-slate-400 dark:fill-neutral-500 text-[9px]"
+										class="fill-slate-500 dark:fill-neutral-400 text-[9px]"
 									>
 										{shortDate(pt.date)}
 									</text>
@@ -385,7 +411,9 @@
 			<div>
 				<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100">{m.analytics_chart_status_title()}</h2>
 				<p class="text-xs text-slate-500 dark:text-neutral-400 mb-5">
-					{m.analytics_chart_status_sub({ total: String(summary.totalBookings) })}
+					{summary.totalBookings === 1
+						? m.analytics_chart_status_sub_one()
+						: m.analytics_chart_status_sub({ total: String(summary.totalBookings) })}
 				</p>
 
 				{#if summary.totalBookings === 0}
@@ -410,8 +438,8 @@
 									<span class="w-2.5 h-2.5 rounded-full {seg.dotClass}"></span>
 									{seg.label}
 								</span>
-								<span class="font-semibold text-slate-900 dark:text-neutral-100">
-									{seg.count} <span class="font-normal text-slate-400 dark:text-neutral-500">({seg.pct}%)</span>
+								<span class="font-semibold tabular-nums text-slate-900 dark:text-neutral-100">
+									{seg.count} <span class="font-normal text-slate-500 dark:text-neutral-400">({seg.pct}%)</span>
 								</span>
 							</div>
 						{/each}
@@ -437,8 +465,10 @@
 					<div class="rounded-lg border border-slate-100 dark:border-neutral-800 bg-slate-50/70 dark:bg-black p-3">
 						<div class="flex items-center justify-between gap-1 text-xs mb-2">
 							<span class="font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap">{bucket.slot}</span>
-							<span class="text-[11px] text-slate-500 dark:text-neutral-400 whitespace-nowrap">
-								{m.analytics_peak_rides_count({ count: String(bucket.rides) })}
+							<span class="text-[11px] tabular-nums text-slate-500 dark:text-neutral-400 whitespace-nowrap">
+								{bucket.rides === 1
+									? m.analytics_peak_rides_one()
+									: m.analytics_peak_rides_count({ count: String(bucket.rides) })}
 							</span>
 						</div>
 						<div class="h-2 w-full rounded-full bg-slate-200 dark:bg-neutral-900 overflow-hidden">
@@ -465,13 +495,13 @@
 			{:else}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div tabindex="0" role="region" aria-labelledby="analytics-uni-table-title" class="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/40">
-					<table class="w-full min-w-[400px] text-left text-xs">
+					<table class="w-full min-w-[400px] text-left text-xs tabular-nums">
 						<thead class="bg-slate-50 dark:bg-neutral-900 text-slate-500 dark:text-neutral-400">
 							<tr>
-								<th class="px-3 sm:px-5 py-2.5 font-semibold whitespace-nowrap">{m.analytics_uni_col_name()}</th>
-								<th class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_uni_col_rides()}</th>
-								<th class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_uni_col_seats()}</th>
-								<th class="px-3 sm:px-5 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_uni_col_occ()}</th>
+								<th scope="col" class="px-3 sm:px-5 py-2.5 font-semibold whitespace-nowrap">{m.analytics_uni_col_name()}</th>
+								<th scope="col" class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_uni_col_rides()}</th>
+								<th scope="col" class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_uni_col_seats()}</th>
+								<th scope="col" class="px-3 sm:px-5 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_uni_col_occ()}</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 dark:divide-neutral-800">
@@ -499,13 +529,13 @@
 			{:else}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<div tabindex="0" role="region" aria-labelledby="analytics-routes-table-title" class="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/40">
-					<table class="w-full min-w-[400px] text-left text-xs">
+					<table class="w-full min-w-[400px] text-left text-xs tabular-nums">
 						<thead class="bg-slate-50 dark:bg-neutral-900 text-slate-500 dark:text-neutral-400">
 							<tr>
-								<th class="px-3 sm:px-5 py-2.5 font-semibold whitespace-nowrap">{m.analytics_routes_col_route()}</th>
-								<th class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_routes_col_rides()}</th>
-								<th class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_routes_col_seats()}</th>
-								<th class="px-3 sm:px-5 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_routes_col_price()}</th>
+								<th scope="col" class="px-3 sm:px-5 py-2.5 font-semibold whitespace-nowrap">{m.analytics_routes_col_route()}</th>
+								<th scope="col" class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_routes_col_rides()}</th>
+								<th scope="col" class="px-2.5 sm:px-3 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_routes_col_seats()}</th>
+								<th scope="col" class="px-3 sm:px-5 py-2.5 font-semibold text-right whitespace-nowrap">{m.analytics_routes_col_price()}</th>
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-slate-100 dark:divide-neutral-800">

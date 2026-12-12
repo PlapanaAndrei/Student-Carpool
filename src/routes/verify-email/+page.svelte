@@ -8,6 +8,10 @@
 	let sending = $state(false);
 </script>
 
+<svelte:head>
+	<title>{m.verify_pending_title()} — StudentCarpool</title>
+</svelte:head>
+
 <div class="max-w-md mx-auto py-2 sm:py-10">
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8 text-center space-y-4">
 		{#if data.status === 'verified' || data.status === 'already_verified'}
@@ -76,13 +80,20 @@
 						{sending ? m.verify_resend_busy() : m.verify_resend_btn()}
 					</button>
 				</form>
+			{:else}
+				<a
+					href="/login"
+					class="inline-block px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+				>
+					{m.nav_login()}
+				</a>
 			{/if}
 		{/if}
 
 		{#if form?.error}
-			<p class="text-xs text-rose-600 dark:text-rose-400 font-medium break-words">{form.error}</p>
+			<p role="alert" class="text-xs text-rose-600 dark:text-rose-400 font-medium break-words">{form.error}</p>
 		{:else if form?.message}
-			<p class="text-xs text-emerald-700 dark:text-emerald-400 font-medium break-words">{form.message}</p>
+			<p role="status" class="text-xs text-emerald-700 dark:text-emerald-400 font-medium break-words">{form.message}</p>
 		{/if}
 	</div>
 </div>

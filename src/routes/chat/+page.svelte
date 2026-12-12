@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { replaceState } from '$app/navigation';
+	import { afterNavigate, replaceState } from '$app/navigation';
 	import { realtime } from '$lib/client/realtime.svelte';
 	import RideChat from '$lib/components/RideChat.svelte';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import Search from '@lucide/svelte/icons/search';
 	import X from '@lucide/svelte/icons/x';
+	import { normalizeForSearch } from '$lib/utils/format';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { ConversationSummary } from '$lib/server/chat/conversations';
@@ -21,11 +22,13 @@
 	let isDesktop = $state(true);
 	let searchQuery = $state('');
 	let filter = $state<'all' | 'unread' | 'driver' | 'passenger'>('all');
+	let chatNotice = $state<string | null>(
+		untrack(() => (data.requestedRideUnavailable ? m.chat_ride_unavailable() : null))
+	);
 
-	// Track last user id & initialRideId so external navigations (/chat?ride=X) switch threads
-	// and stale SSR messages are never reused after switching away and back.
-	let lastUserId = $state<string | null>(untrack(() => data.currentUser?.id ?? null));
-	let lastInitialRideId = $state<string | null>(untrack(() => data.initialRideId));
+	// Plain non-reactive trackers so tapping mobile Back or switching threads never re-triggers $effect
+	let lastUserId: string | null = untrack(() => data.currentUser?.id ?? null);
+	let lastInitialRideId: string | null = untrack(() => data.initialRideId);
 	let ssrSeedRideId = $state<string | null>(untrack(() => data.initialRideId));
 
 	$effect(() => {
@@ -42,6 +45,7 @@
 	$effect(() => {
 		const uid = data.currentUser?.id ?? null;
 		const nextInitialRide = data.initialRideId;
+		const unavailable = data.requestedRideUnavailable;
 		if (uid !== lastUserId) {
 			lastUserId = uid;
 			lastInitialRideId = nextInitialRide;
@@ -49,14 +53,37 @@
 			conversations = data.conversations;
 			selectedRideId = nextInitialRide;
 			mobileShowThread = Boolean(nextInitialRide);
+			chatNotice = unavailable ? m.chat_ride_unavailable() : null;
 		} else if (nextInitialRide !== lastInitialRideId) {
 			lastInitialRideId = nextInitialRide;
 			ssrSeedRideId = nextInitialRide;
 			conversations = data.conversations;
 			selectedRideId = nextInitialRide;
 			mobileShowThread = Boolean(nextInitialRide);
-		} else if (nextInitialRide && !mobileShowThread) {
-			mobileShowThread = true;
+			chatNotice = unavailable ? m.chat_ride_unavailable() : null;
+		} else if (unavailable) {
+			chatNotice = m.chat_ride_unavailable();
+		}
+	});
+
+	function safeReplaceUrl(url: URL) {
+		if (typeof window === 'undefined') return;
+		try {
+			replaceState(url, {});
+		} catch {
+			window.history.replaceState(window.history.state, '', url);
+		}
+	}
+
+	afterNavigate(() => {
+		if (data.requestedRideUnavailable && typeof window !== 'undefined') {
+			queueMicrotask(() => {
+				const url = new URL(window.location.href);
+				if (url.searchParams.has('ride')) {
+					url.searchParams.delete('ride');
+					safeReplaceUrl(url);
+				}
+			});
 		}
 	});
 
@@ -67,11 +94,13 @@
 			if (filter === 'passenger' && conv.role !== 'passenger') return false;
 
 			if (searchQuery.trim()) {
-				const q = searchQuery.toLowerCase();
-				const matchOrigin = conv.origin.toLowerCase().includes(q);
-				const matchDest = conv.destination.toLowerCase().includes(q);
-				const matchDriver = conv.driverName.toLowerCase().includes(q);
-				const matchMsg = conv.lastMessage?.content.toLowerCase().includes(q) ?? false;
+				const q = normalizeForSearch(searchQuery);
+				const matchOrigin = normalizeForSearch(conv.origin).includes(q);
+				const matchDest = normalizeForSearch(conv.destination).includes(q);
+				const matchDriver = normalizeForSearch(conv.driverName).includes(q);
+				const matchMsg = conv.lastMessage
+					? normalizeForSearch(conv.lastMessage.content).includes(q)
+					: false;
 				if (!matchOrigin && !matchDest && !matchDriver && !matchMsg) return false;
 			}
 
@@ -103,7 +132,7 @@
 		if (typeof window !== 'undefined') {
 			const url = new URL(window.location.href);
 			url.searchParams.set('ride', rideId);
-			replaceState(url, {});
+			safeReplaceUrl(url);
 		}
 	}
 
@@ -127,15 +156,30 @@
 		const ac = new AbortController();
 		const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-		async function refreshInbox() {
+		async function refreshInbox(trigger?: { rideId: string; action: string }) {
 			try {
 				const res = await fetch('/api/chat/conversations', { signal: ac.signal });
 				if (!res.ok || disposed) return;
 				const payload = (await res.json()) as { conversations: ConversationSummary[] };
 				if (disposed) return;
 				conversations = payload.conversations;
+
 				if (selectedRideId && !payload.conversations.some((c) => c.rideId === selectedRideId)) {
+					chatNotice = m.chat_ride_unavailable();
 					selectedRideId = payload.conversations[0]?.rideId ?? null;
+					mobileShowThread = false;
+					if (typeof window !== 'undefined') {
+						const url = new URL(window.location.href);
+						if (selectedRideId) url.searchParams.set('ride', selectedRideId);
+						else url.searchParams.delete('ride');
+						safeReplaceUrl(url);
+					}
+				} else if (
+					trigger &&
+					trigger.action === 'ride_updated' &&
+					trigger.rideId === selectedRideId
+				) {
+					chatNotice = m.chat_ride_updated_notice();
 				}
 			} catch {
 				// Ignore transient/aborted errors
@@ -165,7 +209,8 @@
 				return;
 			}
 			// Update sidebar immediately in-memory (no network lag)
-			const threadVisible = isDesktop || mobileShowThread;
+			const tabVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
+			const threadVisible = tabVisible && (isDesktop || mobileShowThread);
 			const updated = conversations.map((c) => {
 				if (c.rideId !== incoming.rideId) return c;
 				const shouldIncrement =
@@ -196,8 +241,8 @@
 			}
 		});
 
-		const offBooking = realtime.on('booking:updated', () => {
-			if (!disposed) void refreshInbox();
+		const offBooking = realtime.on('booking:updated', (event) => {
+			if (!disposed) void refreshInbox({ rideId: event.rideId, action: event.action });
 		});
 
 		const offTyping = realtime.on('chat:typing', (payload) => {
@@ -248,6 +293,27 @@
 	});
 </script>
 
+<svelte:head>
+	<title>{m.nav_chat()} — StudentCarpool</title>
+</svelte:head>
+
+{#if chatNotice}
+	<div
+		role="status"
+		class="mb-4 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-medium text-amber-800 dark:text-amber-300 flex items-center justify-between gap-3"
+	>
+		<span class="min-w-0 break-words">{chatNotice}</span>
+		<button
+			type="button"
+			onclick={() => (chatNotice = null)}
+			aria-label={m.common_close()}
+			class="shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-md text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
+		>
+			<X class="h-3.5 w-3.5" aria-hidden="true" />
+		</button>
+	</div>
+{/if}
+
 {#if !data.currentUser}
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 p-10 text-center space-y-3">
 		<h1 class="text-lg font-bold text-slate-900 dark:text-neutral-50">{m.chat_login_title()}</h1>
@@ -292,19 +358,20 @@
 
 				<!-- Search input -->
 				<div class="relative">
-					<Search class="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
+					<Search class="pointer-events-none absolute left-2.5 top-2.5 sm:top-2 h-3.5 w-3.5 text-slate-400 dark:text-neutral-500" aria-hidden="true" />
 					<input
 						type="text"
 						bind:value={searchQuery}
+						aria-label={m.chat_search_placeholder()}
 						placeholder={m.chat_search_placeholder()}
-						class="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						class="w-full pl-8 pr-8 py-1.5 text-base sm:text-xs rounded-lg border border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-black text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
 					{#if searchQuery}
 						<button
 							type="button"
 							onclick={() => (searchQuery = '')}
-							aria-label={m.notif_toast_dismiss()}
-							class="absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-neutral-200 p-0.5"
+							aria-label={m.common_clear_search()}
+							class="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 dark:text-neutral-400 hover:text-slate-700 dark:hover:text-neutral-200"
 						>
 							<X class="h-3.5 w-3.5" aria-hidden="true" />
 						</button>
@@ -312,7 +379,11 @@
 				</div>
 
 				<!-- Filter tabs -->
-				<div class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-0.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-neutral-400 overflow-x-auto">
+				<div
+					role="tablist"
+					aria-label={m.chat_inbox_title({ count: conversations.length })}
+					class="flex items-center gap-1 bg-slate-100 dark:bg-neutral-900 p-0.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-neutral-300 overflow-x-auto"
+				>
 					{#each [
 						{ id: 'all', label: m.chat_filter_all() },
 						{ id: 'unread', label: `${m.chat_filter_unread()}${totalUnread > 0 ? ` (${totalUnread})` : ''}` },
@@ -321,6 +392,8 @@
 					] as tab (tab.id)}
 						<button
 							type="button"
+							role="tab"
+							aria-selected={filter === tab.id}
 							onclick={() => (filter = tab.id as typeof filter)}
 							class="shrink-0 whitespace-nowrap py-1 px-2.5 rounded-md transition-colors {filter === tab.id
 								? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm'
@@ -334,15 +407,16 @@
 
 			<div class="divide-y divide-slate-100 dark:divide-neutral-800 overflow-y-auto flex-1">
 				{#if filteredConversations.length === 0}
-					<p class="px-4 py-8 text-center text-xs text-slate-400 dark:text-neutral-500">
+					<p class="px-4 py-8 text-center text-xs text-slate-500 dark:text-neutral-400">
 						{m.chat_no_matches()}
 					</p>
 				{:else}
 					{#each filteredConversations as conv (conv.rideId)}
 						{@const isSelected = conv.rideId === selectedRideId}
-						{@const typingName = Object.values(typingByRide[conv.rideId] ?? {}).join(', ')}
+						{@const typingList = Object.values(typingByRide[conv.rideId] ?? {})}
 						<button
 							type="button"
+							aria-current={isSelected ? 'true' : undefined}
 							onclick={() => selectConversation(conv.rideId)}
 							class="w-full text-left px-4 py-3.5 transition-colors hover:bg-slate-50 dark:hover:bg-neutral-900 {isSelected
 								? 'bg-blue-50/60 dark:bg-blue-950/40 border-l-2 border-l-blue-600'
@@ -355,7 +429,7 @@
 									<span class="truncate">{conv.destination}</span>
 								</p>
 								{#if conv.lastMessage}
-									<span class="text-[10px] text-slate-400 dark:text-neutral-500 shrink-0">
+									<span class="text-[10px] tabular-nums text-slate-500 dark:text-neutral-400 shrink-0">
 										{formatShortTime(conv.lastMessage.createdAt)}
 									</span>
 								{/if}
@@ -369,7 +443,7 @@
 								>
 									{conv.role === 'driver' ? m.chat_driver_badge() : m.chat_passenger_badge()}
 								</span>
-								<span class="text-[11px] text-slate-400 dark:text-neutral-500">
+								<span class="text-[11px] text-slate-500 dark:text-neutral-400">
 									{conv.participantCount === 1
 										? m.chat_participant_one()
 										: m.chat_participant_many({ count: conv.participantCount })}
@@ -377,9 +451,11 @@
 							</div>
 
 							<div class="flex items-center justify-between gap-2 mt-1.5">
-								{#if typingName}
+								{#if typingList.length > 0}
 									<p class="text-xs text-blue-600 dark:text-blue-400 italic truncate">
-										{m.chat_typing_one({ names: typingName })}
+										{typingList.length === 1
+											? m.chat_typing_one({ names: typingList[0] })
+											: m.chat_typing_many({ names: typingList.join(', ') })}
 									</p>
 								{:else if conv.lastMessage}
 									<p class="text-xs text-slate-500 dark:text-neutral-400 truncate">
@@ -391,11 +467,11 @@
 										{conv.lastMessage.content}
 									</p>
 								{:else}
-									<p class="text-xs text-slate-400 dark:text-neutral-500 italic">{m.chat_no_messages_yet()}</p>
+									<p class="text-xs text-slate-500 dark:text-neutral-400 italic">{m.chat_no_messages_yet()}</p>
 								{/if}
 
 								{#if conv.unreadCount > 0}
-									<span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0">
+									<span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold tabular-nums bg-rose-600 text-white shrink-0">
 										{conv.unreadCount > 99 ? '99+' : conv.unreadCount}
 									</span>
 								{/if}
@@ -440,7 +516,7 @@
 									: undefined}
 								initialCanSend={selectedRideId === ssrSeedRideId
 									? data.initialCanSend
-									: true}
+									: selectedConversation.canSend}
 								initialOtherReadAt={selectedRideId === ssrSeedRideId
 									? data.initialOtherReadAt
 									: null}
@@ -449,7 +525,7 @@
 					{/if}
 				</div>
 			{:else}
-				<div class="flex-1 flex items-center justify-center text-sm text-slate-400 dark:text-neutral-500">
+				<div class="flex-1 flex items-center justify-center text-sm text-slate-500 dark:text-neutral-400">
 					{m.chat_select_prompt()}
 				</div>
 			{/if}

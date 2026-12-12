@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import { untrack, type Snippet } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { fly } from 'svelte/transition';
 	import { page } from '$app/state';
@@ -7,6 +8,7 @@
 	import { theme } from '$lib/client/theme.svelte';
 	import NotificationBell from '$lib/components/NotificationBell.svelte';
 	import Switch from '$lib/components/Switch.svelte';
+	import { getInitials } from '$lib/utils/format';
 	import Bell from '@lucide/svelte/icons/bell';
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import Menu from '@lucide/svelte/icons/menu';
@@ -16,7 +18,6 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import X from '@lucide/svelte/icons/x';
 	import * as m from '$lib/paraglide/messages';
-	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: Snippet } = $props();
@@ -25,8 +26,10 @@
 	let mobileNavOpen = $state(false);
 	let busy = $state(false);
 	let menuRef = $state<HTMLDivElement | null>(null);
+	let profileBtnRef = $state<HTMLButtonElement | null>(null);
+	let mobileMenuBtnRef = $state<HTMLButtonElement | null>(null);
 	let headerRef = $state<HTMLElement | null>(null);
-	let unreadCount = $state(0);
+	let unreadCount = $state(untrack(() => data.initialUnreadCount));
 	let currentUserId = $derived(data.currentUser?.id ?? null);
 
 	$effect(() => {
@@ -36,15 +39,6 @@
 	$effect(() => {
 		unreadCount = data.initialUnreadCount;
 	});
-
-	function initials(name: string): string {
-		return name
-			.split(' ')
-			.filter(Boolean)
-			.slice(0, 2)
-			.map((n) => n[0]?.toUpperCase() ?? '')
-			.join('');
-	}
 
 	async function handleLogout() {
 		busy = true;
@@ -126,7 +120,8 @@
 			scheduleRefreshUnread(120);
 		});
 
-		const offRead = realtime.on('chat:read', () => {
+		const offRead = realtime.on('chat:read', (payload) => {
+			if (payload.userId !== userId) return;
 			scheduleRefreshUnread(0);
 		});
 
@@ -155,8 +150,12 @@
 
 		const onKeydown = (e: KeyboardEvent) => {
 			if (e.key === 'Escape') {
+				const wasMenu = menuOpen;
+				const wasMobile = mobileNavOpen;
 				menuOpen = false;
 				mobileNavOpen = false;
+				if (wasMenu) profileBtnRef?.focus();
+				else if (wasMobile) mobileMenuBtnRef?.focus();
 			}
 		};
 
@@ -181,6 +180,12 @@
 </script>
 
 <div class="min-h-dvh flex flex-col bg-slate-50 text-slate-900 dark:bg-black dark:text-neutral-100 font-sans transition-colors">
+	<a
+		href="#main-content"
+		class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-blue-600 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+	>
+		{m.common_skip_to_content()}
+	</a>
 	<!-- Navigation bar -->
 	<header
 		bind:this={headerRef}
@@ -200,12 +205,12 @@
 
 				<nav
 					aria-label={m.nav_menu()}
-					class="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-neutral-300"
+					class="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-neutral-300 h-16"
 				>
 					<a
 						href="/"
 						aria-current={page.url.pathname === '/' ? 'page' : undefined}
-						class="py-5 border-b-2 transition-colors whitespace-nowrap {page.url.pathname === '/'
+						class="h-16 inline-flex items-center border-b-2 transition-colors whitespace-nowrap {page.url.pathname === '/'
 							? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-600 dark:border-blue-400'
 							: 'border-transparent hover:text-slate-900 dark:hover:text-white'}"
 					>
@@ -214,13 +219,13 @@
 					<a
 						href="/chat"
 						aria-current={page.url.pathname.startsWith('/chat') ? 'page' : undefined}
-						class="py-5 border-b-2 transition-colors inline-flex items-center gap-2 whitespace-nowrap {page.url.pathname.startsWith('/chat')
+						class="h-16 inline-flex items-center gap-2 border-b-2 transition-colors whitespace-nowrap {page.url.pathname.startsWith('/chat')
 							? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-600 dark:border-blue-400'
 							: 'border-transparent hover:text-slate-900 dark:hover:text-white'}"
 					>
 						<span>{m.nav_chat()}</span>
 						{#if unreadCount > 0}
-							<span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[11px] font-bold bg-rose-600 text-white">
+							<span class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums bg-rose-600 text-white">
 								{unreadCount > 99 ? '99+' : unreadCount}
 							</span>
 						{/if}
@@ -229,7 +234,7 @@
 						<a
 							href="/analytics"
 							aria-current={page.url.pathname.startsWith('/analytics') ? 'page' : undefined}
-							class="py-5 border-b-2 transition-colors whitespace-nowrap {page.url.pathname.startsWith('/analytics')
+							class="h-16 inline-flex items-center border-b-2 transition-colors whitespace-nowrap {page.url.pathname.startsWith('/analytics')
 								? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-600 dark:border-blue-400'
 								: 'border-transparent hover:text-slate-900 dark:hover:text-white'}"
 						>
@@ -269,6 +274,7 @@
 				<div class="relative" bind:this={menuRef}>
 					{#if data.currentUser}
 						<button
+							bind:this={profileBtnRef}
 							type="button"
 							onclick={() => {
 								mobileNavOpen = false;
@@ -276,7 +282,8 @@
 							}}
 							aria-expanded={menuOpen}
 							aria-controls="profile-dropdown-panel"
-							class="flex items-center gap-2.5 rounded-lg p-0.5 lg:px-2 lg:py-1.5 hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+							aria-label={`${m.common_profile_menu()} — ${data.currentUser.name}`}
+							class="flex items-center gap-2.5 rounded-lg p-0.5 lg:px-2 lg:py-1.5 hover:bg-slate-100 dark:hover:bg-neutral-900 transition-colors text-left"
 						>
 							<div class="text-right hidden lg:block max-w-[180px]">
 								<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
@@ -286,8 +293,11 @@
 									{data.currentUser.email}
 								</p>
 							</div>
-							<div class="w-9 h-9 rounded-full bg-slate-100 border border-slate-300 text-slate-700 dark:bg-neutral-900 dark:border-neutral-700 dark:text-neutral-200 flex items-center justify-center text-xs font-bold shrink-0">
-								{initials(data.currentUser.name)}
+							<div
+								aria-hidden="true"
+								class="w-9 h-9 rounded-full bg-slate-100 border border-slate-300 text-slate-700 dark:bg-neutral-900 dark:border-neutral-700 dark:text-neutral-200 flex items-center justify-center text-xs font-bold shrink-0"
+							>
+								{getInitials(data.currentUser.name)}
 							</div>
 						</button>
 
@@ -297,7 +307,7 @@
 								role="region"
 								aria-label={data.currentUser.name}
 								transition:fly={{ y: -6, duration: 150 }}
-								class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64 max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl bg-white border border-slate-200 dark:bg-neutral-950 dark:border-neutral-800 shadow-lg py-1.5 z-40"
+								class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-64 max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-xl bg-white border border-slate-200 dark:bg-neutral-900 dark:border-neutral-700 ring-1 ring-black/5 dark:ring-white/10 shadow-xl py-1.5 z-40"
 							>
 								<div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-neutral-800">
 									<p class="text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
@@ -307,7 +317,7 @@
 										{data.currentUser.email}
 									</p>
 									{#if data.currentUser.universityName}
-										<p class="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5 truncate">
+										<p class="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5 truncate">
 											{data.currentUser.universityName}
 										</p>
 									{/if}
@@ -373,6 +383,7 @@
 
 				<!-- Mobile navigation toggle (< md) -->
 				<button
+					bind:this={mobileMenuBtnRef}
 					type="button"
 					onclick={() => {
 						menuOpen = false;
@@ -462,7 +473,7 @@
 	</header>
 
 	<!-- Page Content -->
-	<main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
+	<main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
 		{@render children()}
 	</main>
 

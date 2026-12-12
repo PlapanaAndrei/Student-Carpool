@@ -2,14 +2,20 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { startRegistration } from '@simplewebauthn/browser';
+	import Modal from '$lib/components/Modal.svelte';
+	import { localizeApiError } from '$lib/i18n/domainErrors';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
-	import type { PageData } from './$types';
+	import type { ActionData, PageData } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	let passkeyLabel = $state('');
 	let passkeyBusy = $state(false);
+	let deletingPasskey = $state<{ id: string; name: string } | null>(null);
+	let showDeletePasskeyModal = $state(false);
+	let deletingPasskeyBusy = $state(false);
+	let showRevokeOthersModal = $state(false);
 	let sessionBusy = $state(false);
 	let feedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -33,7 +39,12 @@
 			const optsRes = await fetch('/api/auth/passkey/register/options', { method: 'POST' });
 			const options = await optsRes.json().catch(() => ({}));
 			if (!optsRes.ok) {
-				feedback = { type: 'error', message: options.message || m.security_passkey_opts_err() };
+				feedback = {
+					type: 'error',
+					message: localizeApiError(options.error, m.security_passkey_opts_err(), {
+						retryAfterSeconds: options.retryAfterSeconds
+					})
+				};
 				return;
 			}
 
@@ -49,7 +60,10 @@
 			});
 			const verifyData = await verifyRes.json().catch(() => ({}));
 			if (!verifyRes.ok) {
-				feedback = { type: 'error', message: verifyData.message || m.security_passkey_reg_err() };
+				feedback = {
+					type: 'error',
+					message: localizeApiError(verifyData.error, m.security_passkey_reg_err())
+				};
 				return;
 			}
 
@@ -60,7 +74,7 @@
 			const msg =
 				(err as Error)?.name === 'NotAllowedError'
 					? m.auth_passkey_cancelled()
-					: (err as Error)?.message || m.security_passkey_reg_err();
+					: m.security_passkey_reg_err();
 			feedback = { type: 'error', message: msg };
 		} finally {
 			passkeyBusy = false;
@@ -81,8 +95,13 @@
 				await invalidateAll();
 			} else {
 				const body = await res.json().catch(() => ({}));
-				feedback = { type: 'error', message: body.message || m.security_session_revoke_err() };
+				feedback = {
+					type: 'error',
+					message: localizeApiError(body.error, m.security_session_revoke_err())
+				};
 			}
+		} catch {
+			feedback = { type: 'error', message: m.sec_err_generic() };
 		} finally {
 			sessionBusy = false;
 		}
@@ -98,14 +117,29 @@
 				body: JSON.stringify({ scope: 'others' })
 			});
 			if (res.ok) {
+				showRevokeOthersModal = false;
 				feedback = { type: 'success', message: m.security_other_sessions_revoked() };
 				await invalidateAll();
+			} else {
+				const body = await res.json().catch(() => ({}));
+				showRevokeOthersModal = false;
+				feedback = {
+					type: 'error',
+					message: localizeApiError(body.error, m.security_session_revoke_err())
+				};
 			}
+		} catch {
+			showRevokeOthersModal = false;
+			feedback = { type: 'error', message: m.sec_err_generic() };
 		} finally {
 			sessionBusy = false;
 		}
 	}
 </script>
+
+<svelte:head>
+	<title>{m.security_title()} — StudentCarpool</title>
+</svelte:head>
 
 <div class="max-w-3xl mx-auto space-y-6">
 	<div>
@@ -123,19 +157,23 @@
 		</a>
 		<a
 			href="/settings/security"
+			aria-current="page"
 			class="px-3 sm:px-3.5 py-1.5 rounded-md whitespace-nowrap shrink-0 bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-50 shadow-sm"
 		>
 			{m.settings_tab_security()}
 		</a>
 	</div>
 
-	{#if feedback}
+	{#if feedback || form?.error}
+		{@const activeType = feedback ? feedback.type : 'error'}
+		{@const activeMsg = feedback ? feedback.message : form?.error}
 		<div
-			class="p-3.5 rounded-lg text-xs font-medium border break-words {feedback.type === 'success'
+			role={activeType === 'error' ? 'alert' : 'status'}
+			class="p-3.5 rounded-lg text-xs font-medium border break-words {activeType === 'success'
 				? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
 				: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'}"
 		>
-			{feedback.message}
+			{activeMsg}
 		</div>
 	{/if}
 
@@ -179,6 +217,7 @@
 				type="text"
 				bind:value={passkeyLabel}
 				maxlength="60"
+				aria-label={m.security_passkey_placeholder()}
 				placeholder={m.security_passkey_placeholder()}
 				class="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 			/>
@@ -193,7 +232,7 @@
 		</div>
 
 		{#if data.passkeys.length === 0}
-			<p class="text-xs text-slate-400 italic">{m.security_passkey_empty()}</p>
+			<p class="text-xs text-slate-500 dark:text-neutral-400 italic">{m.security_passkey_empty()}</p>
 		{:else}
 			<div class="divide-y divide-slate-100 dark:divide-neutral-800 border border-slate-200 dark:border-neutral-800 rounded-lg">
 				{#each data.passkeys as pk (pk.id)}
@@ -207,15 +246,16 @@
 								{/if}
 							</p>
 						</div>
-						<form method="POST" action="?/deletePasskey" use:enhance class="shrink-0">
-							<input type="hidden" name="passkeyId" value={pk.id} />
-							<button
-								type="submit"
-								class="px-2.5 py-1 rounded-md text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800 transition-colors"
-							>
-								{m.security_delete()}
-							</button>
-						</form>
+						<button
+							type="button"
+							onclick={() => {
+								deletingPasskey = { id: pk.id, name: pk.name };
+								showDeletePasskeyModal = true;
+							}}
+							class="shrink-0 px-2.5 py-1 rounded-md text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800 transition-colors"
+						>
+							{m.security_delete()}
+						</button>
 					</div>
 				{/each}
 			</div>
@@ -236,7 +276,7 @@
 				<button
 					type="button"
 					disabled={sessionBusy}
-					onclick={revokeOtherSessions}
+					onclick={() => (showRevokeOthersModal = true)}
 					class="px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 border border-rose-200 dark:border-rose-800 transition-colors disabled:opacity-50 w-fit shrink-0"
 				>
 					{m.security_revoke_others()}
@@ -275,4 +315,77 @@
 			{/each}
 		</div>
 	</section>
+
+	<Modal
+		bind:open={showDeletePasskeyModal}
+		title={m.sec_passkey_delete_title()}
+		size="sm"
+		onclose={() => (deletingPasskey = null)}
+	>
+		{#if deletingPasskey}
+			<div class="space-y-4">
+				<p class="text-sm text-slate-600 dark:text-neutral-300 leading-relaxed break-words">
+					{m.sec_passkey_delete_confirm({ name: deletingPasskey.name })}
+				</p>
+				<form
+					method="POST"
+					action="?/deletePasskey"
+					use:enhance={() => {
+						deletingPasskeyBusy = true;
+						feedback = null;
+						return async ({ update }) => {
+							await update();
+							deletingPasskeyBusy = false;
+							showDeletePasskeyModal = false;
+							deletingPasskey = null;
+						};
+					}}
+					class="flex items-center justify-end gap-2 pt-2"
+				>
+					<input type="hidden" name="passkeyId" value={deletingPasskey.id} />
+					<button
+						type="button"
+						disabled={deletingPasskeyBusy}
+						onclick={() => (showDeletePasskeyModal = false)}
+						class="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50"
+					>
+						{m.common_cancel()}
+					</button>
+					<button
+						type="submit"
+						disabled={deletingPasskeyBusy}
+						class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition-colors disabled:opacity-50"
+					>
+						{m.security_delete()}
+					</button>
+				</form>
+			</div>
+		{/if}
+	</Modal>
+
+	<Modal bind:open={showRevokeOthersModal} title={m.sec_sessions_revoke_others_title()} size="sm">
+		<div class="space-y-4">
+			<p class="text-sm text-slate-600 dark:text-neutral-300 leading-relaxed">
+				{m.sec_sessions_revoke_others_confirm()}
+			</p>
+			<div class="flex items-center justify-end gap-2 pt-2">
+				<button
+					type="button"
+					disabled={sessionBusy}
+					onclick={() => (showRevokeOthersModal = false)}
+					class="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50"
+				>
+					{m.common_cancel()}
+				</button>
+				<button
+					type="button"
+					disabled={sessionBusy}
+					onclick={revokeOtherSessions}
+					class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition-colors disabled:opacity-50"
+				>
+					{m.security_revoke_others()}
+				</button>
+			</div>
+		</div>
+	</Modal>
 </div>

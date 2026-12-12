@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
 	import { fly } from 'svelte/transition';
 	import Bell from '@lucide/svelte/icons/bell';
 	import BellOff from '@lucide/svelte/icons/bell-off';
@@ -14,6 +15,7 @@
 	import { realtime } from '$lib/client/realtime.svelte';
 	import ToastStack, { type ToastEntry } from '$lib/components/ToastStack.svelte';
 	import type { NotificationItem } from '$lib/domain/notifications';
+	import { localizeApiError } from '$lib/i18n/domainErrors';
 	import {
 		formatFullNotificationDate,
 		formatNotificationBellLabel,
@@ -41,9 +43,10 @@
 	const panelId = `notif-panel-${uid}`;
 
 	let open = $state(false);
-	let items = $state<NotificationItem[]>([]);
-	let unreadCount = $state(0);
+	let items = $state<NotificationItem[]>(untrack(() => initialItems));
+	let unreadCount = $state(untrack(() => initialUnreadCount));
 	let busy = $state(false);
+	let confirmClearAll = $state(false);
 	let actionBusyId = $state<string | null>(null);
 	let actionBusyDecision = $state<'accept' | 'reject' | null>(null);
 	let dropdownError = $state<string | null>(null);
@@ -51,15 +54,54 @@
 	let toasts = $state<ToastEntry[]>([]);
 	let nowMs = $state(Date.now());
 	let reducedMotion = $state(false);
+	let modalOpen = $state(false);
 
 	let bellRef = $state<HTMLDivElement | null>(null);
 	let triggerBtnRef = $state<HTMLButtonElement | null>(null);
 
 	const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	const pauseReasons = new Map<string, Set<'hover' | 'focus' | 'hidden' | 'modal'>>();
 
+	// Only sync from initial props when the signed-in account changes (never clobber live/optimistic state on invalidateAll)
+	let lastSyncedUserId = untrack(() => userId);
 	$effect(() => {
-		items = initialItems;
-		unreadCount = initialUnreadCount;
+		const uid = userId;
+		if (uid !== lastSyncedUserId) {
+			lastSyncedUserId = uid;
+			items = initialItems;
+			unreadCount = initialUnreadCount;
+			for (const timer of toastTimers.values()) clearTimeout(timer);
+			toastTimers.clear();
+			pauseReasons.clear();
+			toasts = [];
+		}
+	});
+
+	// Watch <dialog open> modals so toasts pause & hide cleanly instead of floating inertly above dialogs
+	$effect(() => {
+		if (typeof document === 'undefined') return;
+		let lastHasModal = untrack(() => modalOpen);
+		const syncModalState = () => {
+			const hasModal = Boolean(document.querySelector('dialog[open]'));
+			if (hasModal === lastHasModal) return;
+			lastHasModal = hasModal;
+			modalOpen = hasModal;
+			const currentToasts = untrack(() => toasts);
+			if (hasModal) {
+				for (const t of currentToasts) pauseToast(t.id, 'modal');
+			} else {
+				for (const t of currentToasts) resumeToast(t.id, 'modal');
+			}
+		};
+		syncModalState();
+		const obs = new MutationObserver(syncModalState);
+		obs.observe(document.body, {
+			attributes: true,
+			childList: true,
+			subtree: true,
+			attributeFilter: ['open']
+		});
+		return () => obs.disconnect();
 	});
 
 	// Track prefers-reduced-motion live
@@ -84,14 +126,29 @@
 		return () => clearInterval(timer);
 	});
 
-	// Dynamic browser tab title badge (preserves existing page title)
+	// Dynamic browser tab title badge (tracks route changes without flickering on count updates)
 	$effect(() => {
 		if (typeof document === 'undefined') return;
-		const cleanTitle = document.title.replace(/^\(\d+\+?\)\s+/, '') || 'StudentCarpool';
-		document.title =
-			unreadCount > 0 ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${cleanTitle}` : cleanTitle;
+		void page.url.pathname;
+		const count = unreadCount;
+		const applyTitle = () => {
+			const cleanTitle = document.title.replace(/^\(\d+\+?\)\s+/, '') || 'StudentCarpool';
+			const nextTitle =
+				count > 0 ? `(${count > 99 ? '99+' : count}) ${cleanTitle}` : cleanTitle;
+			if (document.title !== nextTitle) {
+				document.title = nextTitle;
+			}
+		};
+		// Wait a microtask so route <svelte:head><title> updates first
+		queueMicrotask(applyTitle);
+	});
+
+	// Strip title prefix cleanly only on unmount
+	$effect(() => {
 		return () => {
-			document.title = document.title.replace(/^\(\d+\+?\)\s+/, '') || 'StudentCarpool';
+			if (typeof document !== 'undefined') {
+				document.title = document.title.replace(/^\(\d+\+?\)\s+/, '') || 'StudentCarpool';
+			}
 		};
 	});
 
@@ -114,7 +171,6 @@
 				(typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
 				isModalOpen()
 			) {
-				// Re-check later rather than silently vanishing while user is away or inside a modal
 				scheduleToastDismiss(id, 2000);
 				return;
 			}
@@ -125,21 +181,33 @@
 
 	function dismissToast(id: string) {
 		clearToastTimer(id);
+		pauseReasons.delete(id);
 		toasts = toasts.filter((t) => t.id !== id);
 	}
 
-	function pauseToast(id: string) {
+	function pauseToast(id: string, reason: 'hover' | 'focus' | 'hidden' | 'modal') {
 		const entry = toasts.find((t) => t.id === id);
-		if (!entry || entry.persistent || entry.paused) return;
+		if (!entry || entry.persistent) return;
+		let set = pauseReasons.get(id);
+		if (!set) {
+			set = new Set();
+			pauseReasons.set(id, set);
+		}
+		set.add(reason);
+		if (entry.paused) return;
 		clearToastTimer(id);
 		const elapsed = Date.now() - entry.startedAt;
 		const remaining = Math.max(500, entry.remainingMs - elapsed);
 		toasts = toasts.map((t) => (t.id === id ? { ...t, paused: true, remainingMs: remaining } : t));
 	}
 
-	function resumeToast(id: string) {
+	function resumeToast(id: string, reason: 'hover' | 'focus' | 'hidden' | 'modal') {
 		const entry = toasts.find((t) => t.id === id);
-		if (!entry || entry.persistent || !entry.paused) return;
+		if (!entry || entry.persistent) return;
+		const set = pauseReasons.get(id);
+		set?.delete(reason);
+		if (set && set.size > 0) return;
+		if (!entry.paused) return;
 		const now = Date.now();
 		toasts = toasts.map((t) => (t.id === id ? { ...t, paused: false, startedAt: now } : t));
 		scheduleToastDismiss(id, entry.remainingMs);
@@ -151,11 +219,20 @@
 			Boolean(item.metadata?.bookingId) &&
 			!item.metadata?.actionStatus;
 
+		const docHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+		const hasModal = isModalOpen();
+		const shouldStartPaused = !isActionable && (docHidden || hasModal);
+
+		const reasons = new Set<'hover' | 'focus' | 'hidden' | 'modal'>();
+		if (docHidden) reasons.add('hidden');
+		if (hasModal) reasons.add('modal');
+		if (reasons.size > 0) pauseReasons.set(item.id, reasons);
+		else pauseReasons.delete(item.id);
+
 		const existing = toasts.find((t) => t.id === item.id);
 		const now = Date.now();
 
 		if (existing) {
-			// In-place update for batched chat messages (no flicker, no leaked timer)
 			clearToastTimer(item.id);
 			const nextEntry: ToastEntry = {
 				...existing,
@@ -163,12 +240,13 @@
 				persistent: isActionable,
 				durationMs: TOAST_DURATION_MS,
 				remainingMs: TOAST_DURATION_MS,
-				paused: false,
+				paused: shouldStartPaused,
 				startedAt: now,
-				revision: existing.revision + 1
+				revision: existing.revision + 1,
+				error: null
 			};
 			toasts = [nextEntry, ...toasts.filter((t) => t.id !== item.id)];
-			if (!isActionable) {
+			if (!isActionable && !shouldStartPaused) {
 				scheduleToastDismiss(item.id, TOAST_DURATION_MS);
 			}
 			return;
@@ -180,21 +258,22 @@
 			persistent: isActionable,
 			durationMs: TOAST_DURATION_MS,
 			remainingMs: TOAST_DURATION_MS,
-			paused: false,
+			paused: shouldStartPaused,
 			startedAt: now,
-			revision: 1
+			revision: 1,
+			error: null
 		};
 
 		const combined = [nextEntry, ...toasts];
 		if (combined.length > MAX_TOASTS) {
-			// Clean timers of any evicted toasts
 			for (const evicted of combined.slice(MAX_TOASTS)) {
 				clearToastTimer(evicted.id);
+				pauseReasons.delete(evicted.id);
 			}
 		}
 		toasts = combined.slice(0, MAX_TOASTS);
 
-		if (!isActionable) {
+		if (!isActionable && !shouldStartPaused) {
 			scheduleToastDismiss(item.id, TOAST_DURATION_MS);
 		}
 	}
@@ -271,6 +350,20 @@
 			if (seq !== syncSeq) return;
 			if (Array.isArray(payload.notifications)) {
 				items = payload.notifications;
+				// Reconcile persistent toasts if the underlying booking was actioned, read, or deleted elsewhere
+				const byId = new Map<string, NotificationItem>(
+					payload.notifications.map((n: NotificationItem) => [n.id, n])
+				);
+				for (const toast of toasts) {
+					const fresh = byId.get(toast.id);
+					if (
+						!fresh ||
+						Boolean(fresh.readAt) ||
+						Boolean(fresh.metadata?.actionStatus)
+					) {
+						dismissToast(toast.id);
+					}
+				}
 			}
 			if (typeof payload.unreadCount === 'number') {
 				unreadCount = payload.unreadCount;
@@ -279,18 +372,6 @@
 			// Ignore aborted/transient network errors
 		}
 	}
-
-	// Clear toasts only when switching accounts (never on same-user invalidateAll)
-	let lastUserId = untrack(() => userId);
-	$effect(() => {
-		const uid = userId;
-		if (uid !== lastUserId) {
-			lastUserId = uid;
-			for (const timer of toastTimers.values()) clearTimeout(timer);
-			toastTimers.clear();
-			toasts = [];
-		}
-	});
 
 	// Main realtime listener lifecycle
 	$effect(() => {
@@ -327,9 +408,9 @@
 		const onOnline = () => void syncLatest(ac.signal);
 		const onVisibility = () => {
 			if (document.visibilityState === 'hidden') {
-				for (const t of toasts) pauseToast(t.id);
+				for (const t of toasts) pauseToast(t.id, 'hidden');
 			} else {
-				for (const t of toasts) resumeToast(t.id);
+				for (const t of toasts) resumeToast(t.id, 'hidden');
 			}
 		};
 
@@ -350,21 +431,27 @@
 		return () => {
 			for (const timer of toastTimers.values()) clearTimeout(timer);
 			toastTimers.clear();
+			pauseReasons.clear();
 		};
 	});
 
-	// Backfill missed notifications automatically after any Socket.IO reconnect
-	let lastHandledConnectCount = untrack(() => realtime.connectCount);
+	// Backfill missed notifications automatically after actual Socket.IO reconnects (not initial load)
+	let lastHandledReconnectCount = untrack(() => realtime.reconnectCount);
 	$effect(() => {
-		const count = realtime.connectCount;
-		if (count <= lastHandledConnectCount || !userId) return;
-		lastHandledConnectCount = count;
-		void syncLatest();
+		const count = realtime.reconnectCount;
+		if (count <= lastHandledReconnectCount || !userId) return;
+		lastHandledReconnectCount = count;
+		const ac = new AbortController();
+		void syncLatest(ac.signal);
+		return () => ac.abort();
 	});
 
 	// Dropdown Escape + outside pointerdown dismissal with focus restoration
 	$effect(() => {
-		if (!open) return;
+		if (!open) {
+			confirmClearAll = false;
+			return;
+		}
 		dropdownError = null;
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape') {
@@ -452,7 +539,8 @@
 	async function handleInlineDecision(
 		item: NotificationItem,
 		decision: 'accept' | 'reject',
-		ev: MouseEvent
+		ev: MouseEvent,
+		fromToast = false
 	) {
 		ev.stopPropagation();
 		const bookingId = item.metadata?.bookingId;
@@ -484,12 +572,23 @@
 				await invalidateAll();
 			} else {
 				const payload = await res.json().catch(() => null);
-				dropdownError = payload?.message || m.notif_action_failed();
-				dismissToast(item.id);
+				const msg = localizeApiError(payload?.error, m.notif_action_failed());
+				if (fromToast) {
+					toasts = toasts.map((t) => (t.id === item.id ? { ...t, error: msg, persistent: false } : t));
+					scheduleToastDismiss(item.id, 4500);
+				} else {
+					dropdownError = msg;
+					dismissToast(item.id);
+				}
 				void syncLatest();
 			}
 		} catch {
-			dropdownError = m.notif_error_generic();
+			const msg = m.notif_error_generic();
+			if (fromToast) {
+				toasts = toasts.map((t) => (t.id === item.id ? { ...t, error: msg } : t));
+			} else {
+				dropdownError = msg;
+			}
 		} finally {
 			actionBusyId = null;
 			actionBusyDecision = null;
@@ -524,6 +623,11 @@
 
 	async function clearAll() {
 		if (busy || items.length === 0) return;
+		if (!confirmClearAll) {
+			confirmClearAll = true;
+			return;
+		}
+		confirmClearAll = false;
 		busy = true;
 		dropdownError = null;
 		const prevItems = items;
@@ -606,7 +710,7 @@
 		<Bell class="h-4 w-4" aria-hidden="true" />
 		{#if unreadCount > 0}
 			<span
-				class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[1.15rem] h-[1.15rem] px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white ring-2 ring-white dark:ring-neutral-950"
+				class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[1.15rem] h-[1.15rem] px-1 rounded-full text-[10px] font-bold tabular-nums bg-rose-600 text-white ring-2 ring-white dark:ring-neutral-950"
 			>
 				{unreadCount > 99 ? '99+' : unreadCount}
 			</span>
@@ -619,7 +723,7 @@
 			role="region"
 			aria-label={m.notif_title()}
 			transition:fly={{ y: reducedMotion ? 0 : -6, duration: reducedMotion ? 0 : 150 }}
-			class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 sm:max-w-[calc(100dvw-1.5rem)] rounded-xl bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 shadow-xl ring-1 ring-black/5 dark:ring-white/5 z-40 overflow-hidden flex flex-col max-h-[calc(100dvh-5.5rem)] sm:max-h-[min(32rem,calc(100dvh-5.5rem))]"
+			class="fixed inset-x-3 top-[4.5rem] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 sm:max-w-[calc(100dvw-1.5rem)] rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 shadow-xl ring-1 ring-black/5 dark:ring-white/10 z-40 overflow-hidden flex flex-col max-h-[calc(100dvh-5.5rem)] sm:max-h-[min(32rem,calc(100dvh-5.5rem))]"
 		>
 			<div class="px-3.5 sm:px-4 py-3 border-b border-slate-100 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
 				<div class="flex items-center gap-2">
@@ -648,9 +752,11 @@
 							type="button"
 							disabled={busy}
 							onclick={clearAll}
-							class="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 disabled:opacity-50 rounded px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
+							class="text-[11px] font-medium rounded px-1.5 py-0.5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40 {confirmClearAll
+								? 'bg-rose-600 text-white hover:bg-rose-700'
+								: 'text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300'}"
 						>
-							{m.notif_clear_all()}
+							{confirmClearAll ? m.notif_clear_all_confirm_short() : m.notif_clear_all()}
 						</button>
 					{/if}
 				</div>
@@ -718,7 +824,7 @@
 										</p>
 										<span
 											title={formatFullNotificationDate(item.createdAt)}
-											class="text-[10px] text-slate-400 dark:text-neutral-500 shrink-0"
+											class="text-[10px] tabular-nums text-slate-500 dark:text-neutral-400 shrink-0"
 										>
 											{formatRelativeNotificationTime(item.createdAt, nowMs)}
 										</span>
@@ -814,6 +920,7 @@
 
 <ToastStack
 	{toasts}
+	hidden={modalOpen}
 	{actionBusyId}
 	{actionBusyDecision}
 	{reducedMotion}
@@ -822,4 +929,5 @@
 	onPause={pauseToast}
 	onResume={resumeToast}
 	onDecision={handleInlineDecision}
+	onEmptyFocus={() => triggerBtnRef?.focus()}
 />

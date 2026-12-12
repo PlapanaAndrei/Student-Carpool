@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { startAuthentication } from '@simplewebauthn/browser';
+	import { localizeApiError } from '$lib/i18n/domainErrors';
 	import * as m from '$lib/paraglide/messages';
 	import type { ActionData, PageData } from './$types';
 
@@ -31,7 +32,9 @@
 			});
 			const optsData = await optsRes.json().catch(() => ({}));
 			if (!optsRes.ok) {
-				passkeyError = optsData.message || m.auth_err_passkey_opts();
+				passkeyError = localizeApiError(optsData.error, m.auth_err_passkey_opts(), {
+					retryAfterSeconds: optsData.retryAfterSeconds
+				});
 				return;
 			}
 
@@ -44,7 +47,9 @@
 			});
 			const verifyData = await verifyRes.json().catch(() => ({}));
 			if (!verifyRes.ok) {
-				passkeyError = verifyData.message || m.auth_err_passkey_failed();
+				passkeyError = localizeApiError(verifyData.error, m.auth_err_passkey_failed(), {
+					retryAfterSeconds: verifyData.retryAfterSeconds
+				});
 				return;
 			}
 
@@ -53,13 +58,17 @@
 			const msg =
 				(err as Error)?.name === 'NotAllowedError'
 					? m.auth_passkey_cancelled()
-					: (err as Error)?.message || m.auth_err_passkey_failed();
+					: m.auth_err_passkey_failed();
 			passkeyError = msg;
 		} finally {
 			passkeyBusy = false;
 		}
 	}
 </script>
+
+<svelte:head>
+	<title>{m.auth_login_title()} — StudentCarpool</title>
+</svelte:head>
 
 <div class="max-w-md mx-auto py-2 sm:py-8">
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
@@ -69,27 +78,33 @@
 		</div>
 
 		{#if data.resetSuccess}
-			<div class="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+			<div role="status" class="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-300">
 				{m.auth_reset_success()}
 			</div>
 		{/if}
 
 		{#if data.bannerError || form?.error || passkeyError}
-			<div class="mb-4 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
+			<div role="alert" class="mb-4 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
 				{passkeyError || form?.error || data.bannerError}
 			</div>
 		{/if}
 
 		{#if form?.magicSent}
-			<div class="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed break-words">
+			<div role="status" class="mb-4 p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed break-words">
 				{form.message}
 			</div>
 		{/if}
 
 		<!-- Mode switch -->
-		<div class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-400 mb-5">
+		<div
+			role="tablist"
+			aria-label={m.auth_login_title()}
+			class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-neutral-900 p-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-400 mb-5"
+		>
 			<button
 				type="button"
+				role="tab"
+				aria-selected={mode === 'password'}
 				onclick={() => (mode = 'password')}
 				class="py-1.5 rounded-md transition-all {mode === 'password' ? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 shadow-sm' : 'hover:text-slate-900 dark:hover:text-neutral-200'}"
 			>
@@ -97,6 +112,8 @@
 			</button>
 			<button
 				type="button"
+				role="tab"
+				aria-selected={mode === 'magic'}
 				onclick={() => (mode = 'magic')}
 				class="py-1.5 rounded-md transition-all {mode === 'magic' ? 'bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 shadow-sm' : 'hover:text-slate-900 dark:hover:text-neutral-200'}"
 			>
@@ -142,6 +159,7 @@
 						</label>
 						<button
 							type="button"
+							aria-pressed={showPassword}
 							onclick={() => (showPassword = !showPassword)}
 							class="text-xs font-medium px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 						>
@@ -199,7 +217,7 @@
 						placeholder={m.auth_email_placeholder()}
 						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
-					<p class="mt-1.5 text-[11px] text-slate-400 dark:text-neutral-500">{m.auth_magic_hint()}</p>
+					<p class="mt-1.5 text-[11px] text-slate-500 dark:text-neutral-400">{m.auth_magic_hint()}</p>
 				</div>
 
 				<button
@@ -218,7 +236,7 @@
 				<div class="w-full border-t border-slate-200 dark:border-neutral-800"></div>
 			</div>
 			<div class="relative flex justify-center text-[11px]">
-				<span class="bg-white dark:bg-neutral-950 px-2 text-slate-400 dark:text-neutral-500">{m.auth_or_passwordless()}</span>
+				<span class="bg-white dark:bg-neutral-950 px-2 text-slate-500 dark:text-neutral-400">{m.auth_or_passwordless()}</span>
 			</div>
 		</div>
 

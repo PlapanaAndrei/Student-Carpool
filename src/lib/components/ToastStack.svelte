@@ -20,10 +20,12 @@
 		paused: boolean;
 		startedAt: number;
 		revision: number;
+		error?: string | null;
 	}
 
 	let {
 		toasts,
+		hidden = false,
 		actionBusyId = null,
 		actionBusyDecision = null,
 		reducedMotion = false,
@@ -31,31 +33,40 @@
 		onOpen,
 		onPause,
 		onResume,
-		onDecision
+		onDecision,
+		onEmptyFocus
 	}: {
 		toasts: ToastEntry[];
+		hidden?: boolean;
 		actionBusyId?: string | null;
 		actionBusyDecision?: 'accept' | 'reject' | null;
 		reducedMotion?: boolean;
 		onDismiss: (id: string) => void;
 		onOpen: (item: NotificationItem) => void;
-		onPause: (id: string) => void;
-		onResume: (id: string) => void;
-		onDecision: (item: NotificationItem, decision: 'accept' | 'reject', ev: MouseEvent) => void;
+		onPause: (id: string, reason: 'hover' | 'focus') => void;
+		onResume: (id: string, reason: 'hover' | 'focus') => void;
+		onDecision: (
+			item: NotificationItem,
+			decision: 'accept' | 'reject',
+			ev: MouseEvent,
+			fromToast?: boolean
+		) => void;
+		onEmptyFocus?: () => void;
 	} = $props();
 
 	let hostRef = $state<HTMLDivElement | null>(null);
 
-	// Keep the toast region in the browser Top Layer via popover="manual" when supported
+	// Keep the toast region in the browser Top Layer via popover="manual" when supported,
+	// and hide it while a <dialog open> modal is active so toasts never float inertly above dialogs.
 	$effect(() => {
 		const el = hostRef;
 		if (!el || typeof el.showPopover !== 'function') return;
-		const hasToasts = toasts.length > 0;
+		const shouldShow = toasts.length > 0 && !hidden;
 		try {
 			const isOpen = el.matches(':popover-open');
-			if (hasToasts && !isOpen) {
+			if (shouldShow && !isOpen) {
 				el.showPopover();
-			} else if (!hasToasts && isOpen) {
+			} else if (!shouldShow && isOpen) {
 				el.hidePopover();
 			}
 		} catch {
@@ -69,10 +80,15 @@
 			const remaining = toasts.filter((t) => t.id !== id);
 			onDismiss(id);
 			if (remaining.length > 0 && hostRef) {
+				const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
 				requestAnimationFrame(() => {
-					const nextBtn = hostRef?.querySelector<HTMLButtonElement>('[data-toast-dismiss]');
+					const nextBtn = hostRef?.querySelector<HTMLButtonElement>(
+						`[data-toast-dismiss]:not([data-toast-id="${safeId}"])`
+					);
 					nextBtn?.focus();
 				});
+			} else {
+				onEmptyFocus?.();
 			}
 		}
 	}
@@ -116,7 +132,9 @@
 	popover="manual"
 	role="region"
 	aria-label={m.notif_toast_region_label()}
-	class="toast-popover-host fixed top-[4.5rem] right-3 sm:top-auto sm:bottom-4 sm:right-4 z-50 w-[min(22rem,calc(100dvw-1.5rem))] max-h-[calc(100dvh-5.5rem)] overflow-y-auto flex flex-col gap-2.5 pointer-events-none"
+	class="toast-popover-host fixed top-[4.5rem] right-3 sm:top-auto sm:bottom-4 sm:right-4 z-50 w-[min(22rem,calc(100dvw-1.5rem))] max-h-[calc(100dvh-5.5rem)] overflow-y-auto flex flex-col gap-2.5 pointer-events-none {hidden
+		? 'invisible'
+		: ''}"
 >
 	{#each toasts as toast (toast.id)}
 		{@const content = formatNotificationContent(toast.item)}
@@ -125,20 +143,22 @@
 			Boolean(toast.item.metadata?.bookingId) &&
 			!toast.item.metadata?.actionStatus}
 		{@const isBusy = actionBusyId === toast.item.id}
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
+			role="group"
+			aria-label={content.title}
 			animate:flip={{ duration: reducedMotion ? 0 : 200 }}
 			transition:fly={{ y: reducedMotion ? 0 : 10, duration: reducedMotion ? 0 : 180 }}
-			role={toast.item.type === 'ride_reminder' ||
-			toast.item.type === 'booking_cancelled' ||
-			toast.item.type === 'ride_cancelled'
-				? 'alert'
-				: 'status'}
-			onmouseenter={() => onPause(toast.id)}
-			onmouseleave={() => onResume(toast.id)}
-			onfocusin={() => onPause(toast.id)}
-			onfocusout={() => onResume(toast.id)}
+			onmouseenter={() => onPause(toast.id, 'hover')}
+			onmouseleave={() => onResume(toast.id, 'hover')}
+			onfocusin={() => onPause(toast.id, 'focus')}
+			onfocusout={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+					onResume(toast.id, 'focus');
+				}
+			}}
 			onkeydown={(e) => handleKeydown(toast.id, e)}
-			class="pointer-events-auto relative overflow-hidden rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-lg ring-1 ring-black/5 dark:ring-white/5"
+			class="pointer-events-auto relative overflow-hidden rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xl ring-1 ring-black/5 dark:ring-white/10"
 		>
 			<div class="p-3.5 flex items-start gap-3">
 				<span
@@ -173,12 +193,18 @@
 						</p>
 					</button>
 
+					{#if toast.error}
+						<p role="alert" class="mt-2 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+							{toast.error}
+						</p>
+					{/if}
+
 					{#if canAct}
 						<div class="mt-2.5 flex items-center gap-2">
 							<button
 								type="button"
 								disabled={Boolean(actionBusyId)}
-								onclick={(e) => onDecision(toast.item, 'accept', e)}
+								onclick={(e) => onDecision(toast.item, 'accept', e, true)}
 								class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"
 							>
 								{#if isBusy && actionBusyDecision === 'accept'}
@@ -189,7 +215,7 @@
 							<button
 								type="button"
 								disabled={Boolean(actionBusyId)}
-								onclick={(e) => onDecision(toast.item, 'reject', e)}
+								onclick={(e) => onDecision(toast.item, 'reject', e, true)}
 								class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-700 dark:hover:text-rose-300 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
 							>
 								{#if isBusy && actionBusyDecision === 'reject'}
@@ -204,9 +230,10 @@
 				<button
 					type="button"
 					data-toast-dismiss
+					data-toast-id={toast.id}
 					onclick={() => onDismiss(toast.id)}
 					aria-label={m.notif_toast_dismiss()}
-					class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 dark:text-neutral-500 hover:bg-slate-100 dark:hover:bg-neutral-900 hover:text-slate-700 dark:hover:text-neutral-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+					class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-neutral-400 hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-slate-700 dark:hover:text-neutral-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
 				>
 					<X class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>

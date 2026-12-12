@@ -10,6 +10,7 @@
 
 	let emailInput = $state('');
 	let passwordInput = $state('');
+	let confirmPasswordInput = $state('');
 	let showPassword = $state(false);
 	let submitting = $state(false);
 
@@ -21,7 +22,14 @@
 
 	let detectedUniversity = $derived(resolveUniversityByEmail(emailInput));
 	let strength = $derived(evaluatePasswordStrength(passwordInput));
+	let passwordMismatch = $derived(
+		confirmPasswordInput.length > 0 && confirmPasswordInput !== passwordInput
+	);
 </script>
+
+<svelte:head>
+	<title>{m.auth_register_title()} — StudentCarpool</title>
+</svelte:head>
 
 <div class="max-w-md mx-auto py-2 sm:py-6">
 	<div class="bg-white dark:bg-neutral-950 rounded-xl border border-slate-200 dark:border-neutral-800 shadow-sm p-5 sm:p-8">
@@ -31,7 +39,7 @@
 		</div>
 
 		{#if form?.error}
-			<div class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
+			<div role="alert" class="mb-5 p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300 break-words">
 				{form.error}
 			</div>
 		{/if}
@@ -78,17 +86,17 @@
 					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
 				{#if detectedUniversity}
-					<p class="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+					<p role="status" class="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
 						{m.auth_uni_detected({ name: detectedUniversity.name, city: detectedUniversity.city })}
 					</p>
 				{:else}
-					<p class="mt-1.5 text-[11px] text-slate-400 dark:text-neutral-500">{m.auth_uni_hint()}</p>
+					<p class="mt-1.5 text-[11px] text-slate-500 dark:text-neutral-400">{m.auth_uni_hint()}</p>
 				{/if}
 			</div>
 
 			<div>
 				<label for="faculty" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
-					{m.auth_faculty_label()} <span class="font-normal text-slate-400 dark:text-neutral-500">{m.auth_optional()}</span>
+					{m.auth_faculty_label()} <span class="font-normal text-slate-500 dark:text-neutral-400">{m.auth_optional()}</span>
 				</label>
 				<input
 					id="faculty"
@@ -107,6 +115,7 @@
 					</label>
 					<button
 						type="button"
+						aria-pressed={showPassword}
 						onclick={() => (showPassword = !showPassword)}
 						class="text-xs font-medium px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
 					>
@@ -157,9 +166,16 @@
 					required
 					minlength="8"
 					autocomplete="new-password"
+					bind:value={confirmPasswordInput}
+					aria-invalid={passwordMismatch}
 					placeholder={m.auth_confirm_password_placeholder()}
 					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				/>
+				{#if passwordMismatch}
+					<p role="alert" class="mt-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+						{m.auth_err_password_mismatch()}
+					</p>
+				{/if}
 			</div>
 
 			<button
