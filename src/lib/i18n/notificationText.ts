@@ -46,6 +46,22 @@ export function formatNotificationContent(item: NotificationItem): { title: stri
 				};
 			}
 			break;
+		case 'ride_updated':
+			if (actor && origin && destination) {
+				return {
+					title: m.notif_type_ride_updated_title(),
+					body: m.notif_type_ride_updated_body({ actor, origin, destination })
+				};
+			}
+			break;
+		case 'ride_cancelled':
+			if (actor && origin && destination) {
+				return {
+					title: m.notif_type_ride_cancelled_title(),
+					body: m.notif_type_ride_cancelled_body({ actor, origin, destination })
+				};
+			}
+			break;
 		case 'ride_reminder':
 			if (origin && destination && typeof meta?.minutesBefore === 'number') {
 				const minutes = String(meta.minutesBefore);

@@ -4,8 +4,8 @@ import type { NotificationItem } from './notifications';
 export interface BookingUpdateEvent {
 	rideId: string;
 	bookingId?: string;
-	action: 'booked' | 'cancelled' | 'accepted' | 'rejected';
-	passengerId: string;
+	action: 'booked' | 'cancelled' | 'accepted' | 'rejected' | 'ride_updated' | 'ride_deleted';
+	passengerId?: string;
 }
 
 export interface ChatPresenceEvent {

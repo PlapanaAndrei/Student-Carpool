@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { validateCreateRideInput } from './ride';
+import {
+	assertDriverCanManageRide,
+	validateCreateRideInput,
+	validateUpdateRideInput
+} from './ride';
 import { DomainError } from './types';
 
 const NOW = new Date('2026-06-10T10:00:00.000Z');
@@ -88,5 +92,56 @@ describe('validateCreateRideInput', () => {
 				NOW
 			)
 		).toThrow(DomainError);
+	});
+});
+
+describe('validateUpdateRideInput & assertDriverCanManageRide', () => {
+	it('allows valid ride updates when seats >= accepted passengers', () => {
+		const res = validateUpdateRideInput(
+			{
+				origin: 'Crângași',
+				destination: 'Facultatea de Drept',
+				meetingPoint: 'Metrou Crângași',
+				departureAt: FUTURE,
+				totalSeats: 2,
+				pricePerSeat: 12,
+				carModel: 'VW Golf',
+				carColor: 'Negru'
+			},
+			2,
+			NOW
+		);
+
+		expect(res.totalSeats).toBe(2);
+		expect(res.pricePerSeat).toBe(12);
+	});
+
+	it('rejects lowering totalSeats below accepted passengers count', () => {
+		let caught: unknown;
+		try {
+			validateUpdateRideInput(
+				{
+					origin: 'Crângași',
+					destination: 'Facultatea de Drept',
+					meetingPoint: 'Metrou Crângași',
+					departureAt: FUTURE,
+					totalSeats: 1,
+					pricePerSeat: 12
+				},
+				2,
+				NOW
+			);
+		} catch (e) {
+			caught = e;
+		}
+		expect(caught).toBeInstanceOf(DomainError);
+		expect((caught as DomainError).code).toBe('SEATS_BELOW_ACCEPTED');
+	});
+
+	it('allows only the ride driver to manage the ride', () => {
+		expect(() => assertDriverCanManageRide({ driverId: 'driver-1' }, 'driver-1')).not.toThrow();
+		expect(() => assertDriverCanManageRide({ driverId: 'driver-1' }, 'other-user')).toThrow(
+			DomainError
+		);
 	});
 });

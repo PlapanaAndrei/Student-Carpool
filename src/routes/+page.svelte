@@ -3,9 +3,11 @@
 	import { fade } from 'svelte/transition';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import MessageCircle from '@lucide/svelte/icons/message-circle';
+	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Search from '@lucide/svelte/icons/search';
 	import Star from '@lucide/svelte/icons/star';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import Modal from '$lib/components/Modal.svelte';
 	import { realtime } from '$lib/client/realtime.svelte';
@@ -21,14 +23,30 @@
 	let feedback = $state<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 	let isProcessing = $state(false);
 	let showPublishForm = $state(false);
+	let editingRideId = $state<string | null>(null);
+	let editingMinSeats = $state(1);
 	let publishing = $state(false);
 	let publishError = $state<string | null>(null);
+
+	let showDeleteModal = $state(false);
+	let deletingRide = $state<{
+		id: string;
+		origin: string;
+		destination: string;
+		activePassengersCount: number;
+	} | null>(null);
+	let deleting = $state(false);
+	let deleteError = $state<string | null>(null);
+
+	function toLocalDateTimeInput(d: Date): string {
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	}
 
 	function defaultDepartureLocal(): string {
 		const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
 		d.setMinutes(0, 0, 0);
-		const pad = (n: number) => String(n).padStart(2, '0');
-		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+		return toLocalDateTimeInput(d);
 	}
 
 	let rideOrigin = $state('');
@@ -51,6 +69,9 @@
 		if (!uid) {
 			activeTab = 'all';
 			showPublishForm = false;
+			editingRideId = null;
+			showDeleteModal = false;
+			deletingRide = null;
 		}
 	});
 
@@ -78,11 +99,15 @@
 				scheduleRefresh();
 			}
 		});
+		const offBooking = realtime.on('booking:updated', () => {
+			scheduleRefresh();
+		});
 
 		return () => {
 			if (refreshTimer) clearTimeout(refreshTimer);
 			offMsg();
 			offRead();
+			offBooking();
 		};
 	});
 
@@ -228,16 +253,66 @@
 		}
 	}
 
-	async function handlePublishRide(e: SubmitEvent) {
+	function openCreateModal() {
+		editingRideId = null;
+		editingMinSeats = 1;
+		publishError = null;
+		rideOrigin = '';
+		rideDestination = '';
+		rideMeetingPoint = '';
+		rideDeparture = defaultDepartureLocal();
+		rideSeats = 3;
+		ridePrice = 10;
+		rideCarModel = '';
+		rideCarColor = '';
+		showPublishForm = true;
+	}
+
+	function openEditModal(ride: PageData['rides'][number]) {
+		const acceptedCount = ride.bookings.filter((b) => b.status === 'accepted').length;
+		editingRideId = ride.id;
+		editingMinSeats = Math.max(1, acceptedCount);
+		publishError = null;
+		rideOrigin = ride.origin;
+		rideDestination = ride.destination;
+		rideMeetingPoint = ride.meetingPoint;
+		const dep = new Date(ride.departureAt);
+		rideDeparture = Number.isNaN(dep.getTime()) ? defaultDepartureLocal() : toLocalDateTimeInput(dep);
+		rideSeats = ride.totalSeats;
+		ridePrice = ride.pricePerSeat;
+		rideCarModel = ride.carModel ?? '';
+		rideCarColor = ride.carColor ?? '';
+		showPublishForm = true;
+	}
+
+	function openDeleteModal(ride: PageData['rides'][number]) {
+		const activePassengersCount = ride.bookings.filter(
+			(b) => b.status === 'pending' || b.status === 'accepted'
+		).length;
+		deletingRide = {
+			id: ride.id,
+			origin: ride.origin,
+			destination: ride.destination,
+			activePassengersCount
+		};
+		deleteError = null;
+		showDeleteModal = true;
+	}
+
+	async function handleSaveRide(e: SubmitEvent) {
 		e.preventDefault();
 		if (publishing) return;
 		publishing = true;
 		publishError = null;
 		feedback = null;
 
+		const isEdit = Boolean(editingRideId);
+		const url = isEdit ? `/api/rides/${encodeURIComponent(editingRideId!)}` : '/api/rides';
+		const method = isEdit ? 'PATCH' : 'POST';
+
 		try {
-			const res = await fetch('/api/rides', {
-				method: 'POST',
+			const res = await fetch(url, {
+				method,
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					origin: rideOrigin,
@@ -253,24 +328,50 @@
 			const body = await res.json().catch(() => ({}));
 			if (res.ok) {
 				showPublishForm = false;
-				rideOrigin = '';
-				rideDestination = '';
-				rideMeetingPoint = '';
-				rideDeparture = defaultDepartureLocal();
-				rideSeats = 3;
-				ridePrice = 10;
-				rideCarModel = '';
-				rideCarColor = '';
-				activeTab = 'my-rides';
-				feedback = { type: 'success', message: m.rides_msg_published() };
+				editingRideId = null;
+				editingMinSeats = 1;
+				if (!isEdit) {
+					activeTab = 'my-rides';
+				}
+				feedback = {
+					type: 'success',
+					message: isEdit ? m.rides_msg_updated() : m.rides_msg_published()
+				};
 				await invalidateAll();
 			} else {
-				publishError = body.message || m.rides_err_publish_generic();
+				publishError =
+					body.message || (isEdit ? m.rides_err_update_generic() : m.rides_err_publish_generic());
 			}
 		} catch (err: any) {
 			publishError = m.rides_err_network({ message: err.message });
 		} finally {
 			publishing = false;
+		}
+	}
+
+	async function handleDeleteRide() {
+		if (!deletingRide || deleting) return;
+		deleting = true;
+		deleteError = null;
+		feedback = null;
+
+		try {
+			const res = await fetch(`/api/rides/${encodeURIComponent(deletingRide.id)}`, {
+				method: 'DELETE'
+			});
+			const body = await res.json().catch(() => ({}));
+			if (res.ok) {
+				showDeleteModal = false;
+				deletingRide = null;
+				feedback = { type: 'info', message: m.rides_msg_deleted() };
+				await invalidateAll();
+			} else {
+				deleteError = body.message || m.rides_err_delete_generic();
+			}
+		} catch (err: any) {
+			deleteError = m.rides_err_network({ message: err.message });
+		} finally {
+			deleting = false;
 		}
 	}
 </script>
@@ -287,10 +388,7 @@
 			{#if data.currentUser}
 				<button
 					type="button"
-					onclick={() => {
-						publishError = null;
-						showPublishForm = true;
-					}}
+					onclick={openCreateModal}
 					class="shrink-0 self-start sm:self-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
 				>
 					<Plus class="h-3.5 w-3.5" aria-hidden="true" />
@@ -369,14 +467,18 @@
 		</div>
 	</div>
 
-	<!-- Publish Ride Modal -->
+	<!-- Publish / Edit Ride Modal -->
 	{#if data.currentUser}
 		<Modal
 			bind:open={showPublishForm}
-			title={m.rides_publish_title()}
-			subtitle={m.rides_publish_subtitle()}
+			title={editingRideId ? m.rides_edit_title() : m.rides_publish_title()}
+			subtitle={editingRideId ? m.rides_edit_subtitle() : m.rides_publish_subtitle()}
 			size="lg"
-			onclose={() => (publishError = null)}
+			onclose={() => {
+				publishError = null;
+				editingRideId = null;
+				editingMinSeats = 1;
+			}}
 		>
 			{#if publishError}
 				<div class="mb-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
@@ -384,7 +486,7 @@
 				</div>
 			{/if}
 
-			<form onsubmit={handlePublishRide} class="space-y-4">
+			<form onsubmit={handleSaveRide} class="space-y-4">
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 					<div>
 						<label for="ride-origin" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
@@ -459,7 +561,7 @@
 							id="ride-seats"
 							type="number"
 							required
-							min="1"
+							min={editingMinSeats}
 							max="8"
 							bind:value={rideSeats}
 							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
@@ -525,10 +627,67 @@
 						disabled={publishing}
 						class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors disabled:opacity-50"
 					>
-						{publishing ? m.rides_publish_busy() : m.rides_publish_submit()}
+						{#if editingRideId}
+							{publishing ? m.rides_edit_busy() : m.rides_edit_submit()}
+						{:else}
+							{publishing ? m.rides_publish_busy() : m.rides_publish_submit()}
+						{/if}
 					</button>
 				</div>
 			</form>
+		</Modal>
+
+		<!-- Delete Ride Confirmation Modal -->
+		<Modal
+			bind:open={showDeleteModal}
+			title={m.rides_delete_title()}
+			size="sm"
+			onclose={() => {
+				deleteError = null;
+				deletingRide = null;
+			}}
+		>
+			{#if deletingRide}
+				<div class="space-y-4">
+					{#if deleteError}
+						<div class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300">
+							{deleteError}
+						</div>
+					{/if}
+
+					<p class="text-sm text-slate-600 dark:text-neutral-300 leading-relaxed break-words">
+						{m.rides_delete_confirm({
+							origin: deletingRide.origin,
+							destination: deletingRide.destination
+						})}
+					</p>
+
+					{#if deletingRide.activePassengersCount > 0}
+						<div class="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-medium text-amber-800 dark:text-amber-300">
+							{m.rides_delete_passengers_warning({ count: deletingRide.activePassengersCount })}
+						</div>
+					{/if}
+
+					<div class="flex items-center justify-end gap-2 pt-2">
+						<button
+							type="button"
+							onclick={() => (showDeleteModal = false)}
+							disabled={deleting}
+							class="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-900 transition-colors disabled:opacity-50"
+						>
+							{m.rides_publish_cancel()}
+						</button>
+						<button
+							type="button"
+							onclick={handleDeleteRide}
+							disabled={deleting}
+							class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 shadow-sm transition-colors disabled:opacity-50"
+						>
+							{deleting ? m.rides_delete_busy() : m.rides_delete_submit()}
+						</button>
+					</div>
+				</div>
+			{/if}
 		</Modal>
 	{/if}
 
@@ -552,7 +711,7 @@
 				{#if activeTab === 'my-rides' && data.currentUser}
 					<button
 						type="button"
-						onclick={() => (showPublishForm = true)}
+						onclick={openCreateModal}
 						class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors"
 					>
 						<Plus class="h-3.5 w-3.5" aria-hidden="true" />
@@ -649,18 +808,38 @@
 									<h3 class="text-xs font-bold text-slate-800 dark:text-neutral-100">
 										{m.rides_requests_title({ count: pendingRequests.length })}
 									</h3>
-									<a
-										href="/chat?ride={encodeURIComponent(ride.id)}"
-										class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 transition-colors"
-									>
-										<MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />
-										<span>{m.rides_chat_open()}</span>
-										{#if ride.unreadChatCount > 0}
-											<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
-												{ride.unreadChatCount}
-											</span>
-										{/if}
-									</a>
+									<div class="flex flex-wrap items-center gap-2">
+										<a
+											href="/chat?ride={encodeURIComponent(ride.id)}"
+											class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 transition-colors"
+										>
+											<MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />
+											<span>{m.rides_chat_open()}</span>
+											{#if ride.unreadChatCount > 0}
+												<span class="inline-flex items-center justify-center min-w-[1.1rem] h-4 px-1 rounded-full text-[10px] font-bold bg-rose-600 text-white">
+													{ride.unreadChatCount}
+												</span>
+											{/if}
+										</a>
+										<button
+											type="button"
+											onclick={() => openEditModal(ride)}
+											disabled={isProcessing}
+											class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-neutral-200 bg-white dark:bg-neutral-950 hover:bg-slate-50 dark:hover:bg-neutral-900 border border-slate-200 dark:border-neutral-700 transition-colors disabled:opacity-50"
+										>
+											<Pencil class="h-3.5 w-3.5" aria-hidden="true" />
+											<span>{m.rides_edit_btn()}</span>
+										</button>
+										<button
+											type="button"
+											onclick={() => openDeleteModal(ride)}
+											disabled={isProcessing}
+											class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/60 border border-rose-200 dark:border-rose-800 transition-colors disabled:opacity-50"
+										>
+											<Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+											<span>{m.rides_delete_btn()}</span>
+										</button>
+									</div>
 								</div>
 
 								{#if pendingRequests.length === 0}

@@ -3,6 +3,8 @@ export type NotificationType =
 	| 'booking_accepted'
 	| 'booking_rejected'
 	| 'booking_cancelled'
+	| 'ride_updated'
+	| 'ride_cancelled'
 	| 'chat_message'
 	| 'ride_reminder'
 	| 'system';
@@ -150,7 +152,12 @@ export function isValidWebPushEndpoint(endpoint: string): boolean {
 }
 
 export function isUrgentNotification(type: NotificationType): boolean {
-	return type === 'ride_reminder' || type === 'booking_cancelled' || type === 'system';
+	return (
+		type === 'ride_reminder' ||
+		type === 'booking_cancelled' ||
+		type === 'ride_cancelled' ||
+		type === 'system'
+	);
 }
 
 export function getCategoryForType(type: NotificationType): NotificationCategory {
@@ -159,6 +166,8 @@ export function getCategoryForType(type: NotificationType): NotificationCategory
 		case 'booking_accepted':
 		case 'booking_rejected':
 		case 'booking_cancelled':
+		case 'ride_updated':
+		case 'ride_cancelled':
 		case 'ride_reminder':
 			return 'booking';
 		case 'chat_message':
@@ -178,6 +187,8 @@ export function shouldDeliverNotification(
 			return prefs.bookingRequests;
 		case 'booking_accepted':
 		case 'booking_rejected':
+		case 'ride_updated':
+		case 'ride_cancelled':
 			return prefs.bookingUpdates;
 		case 'chat_message':
 			return prefs.chatMessages;
@@ -209,6 +220,8 @@ export function shouldSendEmailAlert(
 		type === 'booking_accepted' ||
 		type === 'booking_rejected' ||
 		type === 'booking_cancelled' ||
+		type === 'ride_updated' ||
+		type === 'ride_cancelled' ||
 		type === 'ride_reminder'
 	);
 }

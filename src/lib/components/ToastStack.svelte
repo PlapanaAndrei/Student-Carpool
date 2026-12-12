@@ -83,10 +83,12 @@
 				return 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400';
 			case 'booking_rejected':
 			case 'booking_cancelled':
+			case 'ride_cancelled':
 				return 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400';
 			case 'chat_message':
 				return 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400';
 			case 'ride_reminder':
+			case 'ride_updated':
 				return 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400';
 			default:
 				return 'bg-slate-100 text-slate-600 dark:bg-neutral-900 dark:text-neutral-300';
@@ -99,6 +101,7 @@
 				return 'bg-emerald-500';
 			case 'booking_rejected':
 			case 'booking_cancelled':
+			case 'ride_cancelled':
 				return 'bg-rose-500';
 			case 'chat_message':
 				return 'bg-blue-500';
@@ -125,7 +128,9 @@
 		<div
 			animate:flip={{ duration: reducedMotion ? 0 : 200 }}
 			transition:fly={{ y: reducedMotion ? 0 : 10, duration: reducedMotion ? 0 : 180 }}
-			role={toast.item.type === 'ride_reminder' || toast.item.type === 'booking_cancelled'
+			role={toast.item.type === 'ride_reminder' ||
+			toast.item.type === 'booking_cancelled' ||
+			toast.item.type === 'ride_cancelled'
 				? 'alert'
 				: 'status'}
 			onmouseenter={() => onPause(toast.id)}

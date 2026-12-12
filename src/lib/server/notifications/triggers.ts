@@ -149,3 +149,60 @@ export async function notifyRideReminder(params: {
 		return false;
 	}
 }
+
+export async function notifyRideUpdated(params: {
+	recipientIds: string[];
+	driverName: string;
+	rideId: string;
+	origin: string;
+	destination: string;
+}): Promise<void> {
+	if (params.recipientIds.length === 0) return;
+
+	await Promise.allSettled(
+		params.recipientIds.map((userId) =>
+			createNotification({
+				userId,
+				type: 'ride_updated',
+				title: 'Ride details updated',
+				body: `${params.driverName} updated the ride ${params.origin} -> ${params.destination}.`,
+				link: '/',
+				rideId: params.rideId,
+				actorName: params.driverName,
+				metadata: {
+					actorName: params.driverName,
+					origin: params.origin,
+					destination: params.destination
+				}
+			})
+		)
+	);
+}
+
+export async function notifyRideCancelled(params: {
+	recipientIds: string[];
+	driverName: string;
+	origin: string;
+	destination: string;
+}): Promise<void> {
+	if (params.recipientIds.length === 0) return;
+
+	await Promise.allSettled(
+		params.recipientIds.map((userId) =>
+			createNotification({
+				userId,
+				type: 'ride_cancelled',
+				title: 'Ride cancelled by driver',
+				body: `${params.driverName} cancelled the ride ${params.origin} -> ${params.destination}.`,
+				link: '/',
+				rideId: null,
+				actorName: params.driverName,
+				metadata: {
+					actorName: params.driverName,
+					origin: params.origin,
+					destination: params.destination
+				}
+			})
+		)
+	);
+}

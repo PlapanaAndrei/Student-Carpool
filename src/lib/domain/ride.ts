@@ -80,3 +80,24 @@ export function validateCreateRideInput(
 		carColor
 	};
 }
+
+export function assertDriverCanManageRide(ride: { driverId: string }, userId: string): void {
+	if (ride.driverId !== userId) {
+		throw new DomainError('FORBIDDEN', 'Only the driver who created this ride can modify or delete it.');
+	}
+}
+
+export function validateUpdateRideInput(
+	input: CreateRideInput,
+	acceptedSeatsCount: number,
+	now: Date = new Date()
+): ValidatedRideInput {
+	const validated = validateCreateRideInput(input, now);
+	if (validated.totalSeats < acceptedSeatsCount) {
+		throw new DomainError(
+			'SEATS_BELOW_ACCEPTED',
+			`Total seats cannot be lower than the ${acceptedSeatsCount} already accepted passenger(s).`
+		);
+	}
+	return validated;
+}

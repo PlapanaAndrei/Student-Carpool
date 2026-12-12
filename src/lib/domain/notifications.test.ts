@@ -38,6 +38,8 @@ describe('notifications domain', () => {
 		expect(getCategoryForType('booking_accepted')).toBe('booking');
 		expect(getCategoryForType('booking_rejected')).toBe('booking');
 		expect(getCategoryForType('booking_cancelled')).toBe('booking');
+		expect(getCategoryForType('ride_updated')).toBe('booking');
+		expect(getCategoryForType('ride_cancelled')).toBe('booking');
 		expect(getCategoryForType('ride_reminder')).toBe('booking');
 		expect(getCategoryForType('chat_message')).toBe('chat');
 		expect(getCategoryForType('system')).toBe('system');
@@ -115,6 +117,8 @@ describe('notifications domain', () => {
 		expect(shouldPushRealTimeAlert('chat_message', quietPrefs, nightTime)).toBe(false);
 		expect(shouldPushRealTimeAlert('ride_reminder', quietPrefs, nightTime)).toBe(true);
 		expect(shouldPushRealTimeAlert('booking_cancelled', quietPrefs, nightTime)).toBe(true);
+		expect(shouldPushRealTimeAlert('ride_cancelled', quietPrefs, nightTime)).toBe(true);
+		expect(shouldPushRealTimeAlert('ride_updated', quietPrefs, nightTime)).toBe(false);
 	});
 
 	it('validates Web Push endpoints against SSRF and invalid URLs', () => {
@@ -133,6 +137,8 @@ describe('notifications domain', () => {
 
 	it('decides email alert eligibility only for critical booking/reminder types', () => {
 		expect(shouldSendEmailAlert('booking_requested', DEFAULT_NOTIFICATION_PREFERENCES)).toBe(true);
+		expect(shouldSendEmailAlert('ride_updated', DEFAULT_NOTIFICATION_PREFERENCES)).toBe(true);
+		expect(shouldSendEmailAlert('ride_cancelled', DEFAULT_NOTIFICATION_PREFERENCES)).toBe(true);
 		expect(shouldSendEmailAlert('ride_reminder', DEFAULT_NOTIFICATION_PREFERENCES)).toBe(true);
 		expect(shouldSendEmailAlert('chat_message', DEFAULT_NOTIFICATION_PREFERENCES)).toBe(false);
 		expect(

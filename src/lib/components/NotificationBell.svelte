@@ -559,6 +559,7 @@
 				return 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400';
 			case 'booking_rejected':
 			case 'booking_cancelled':
+			case 'ride_cancelled':
 				return 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400';
 			case 'chat_message':
 				return 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400';
