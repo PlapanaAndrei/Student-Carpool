@@ -69,20 +69,29 @@ export async function runRideDepartureReminders(now: Date = new Date()): Promise
 				new Set([r.driverId, ...acceptedBookings.map((b) => b.passengerId)])
 			);
 
+			const depEpochMin = Math.floor(r.departureAt.getTime() / 60_000);
+			const remainingMinutes = Math.max(
+				1,
+				Math.round((r.departureAt.getTime() - nowMs) / 60_000)
+			);
+
 			for (const userId of recipients) {
-				const memoryKey = `${userId}:reminder:${r.id}:${win.minutesBefore}`;
+				const memoryKey = `${userId}:reminder:${r.id}:${depEpochMin}:${win.minutesBefore}`;
 				if (dispatched.has(memoryKey)) continue;
 
-				const created = await notifyRideReminder({
+				const outcome = await notifyRideReminder({
 					userId,
 					rideId: r.id,
 					origin: r.origin,
 					destination: r.destination,
-					minutesBefore: win.minutesBefore
+					minutesBefore: remainingMinutes,
+					windowTag: `${depEpochMin}:${win.minutesBefore}m`
 				});
-				// Mark dispatched even if DB dedupe already skipped it, so deleting a read reminder never re-sends it
-				dispatched.set(memoryKey, nowMs + DISPATCHED_TTL_MS);
-				if (created) sent += 1;
+				// Only cache in-memory dedupe when the DB check succeeded (never cache transient errors)
+				if (outcome !== 'error') {
+					dispatched.set(memoryKey, nowMs + DISPATCHED_TTL_MS);
+				}
+				if (outcome === 'sent') sent += 1;
 			}
 		}
 	}

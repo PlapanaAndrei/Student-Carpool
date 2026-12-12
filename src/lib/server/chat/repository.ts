@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import type { RideChatMessage } from '$lib/domain/chat';
 import { db } from '$lib/server/db';
 import { chatReadCursor, rideMessage } from '$lib/server/db/schema.carpool';
@@ -21,24 +21,38 @@ export async function listRideMessages(
 	rideId: string,
 	afterId?: string | null
 ): Promise<RideChatMessage[]> {
+	if (afterId) {
+		const [cursor] = await db
+			.select({ id: rideMessage.id, createdAt: rideMessage.createdAt })
+			.from(rideMessage)
+			.where(and(eq(rideMessage.rideId, rideId), eq(rideMessage.id, afterId)))
+			.limit(1);
+
+		if (cursor) {
+			const rows = await db
+				.select()
+				.from(rideMessage)
+				.where(
+					and(
+						eq(rideMessage.rideId, rideId),
+						or(
+							gt(rideMessage.createdAt, cursor.createdAt),
+							and(eq(rideMessage.createdAt, cursor.createdAt), gt(rideMessage.id, cursor.id))
+						)
+					)
+				)
+				.orderBy(asc(rideMessage.createdAt), asc(rideMessage.id));
+			return rows.map(toDomainMessage);
+		}
+	}
+
 	const rows = await db
 		.select()
 		.from(rideMessage)
 		.where(eq(rideMessage.rideId, rideId))
 		.orderBy(asc(rideMessage.createdAt), asc(rideMessage.id));
 
-	const all = rows.map(toDomainMessage);
-
-	if (!afterId) {
-		return all;
-	}
-
-	const idx = all.findIndex((m) => m.id === afterId);
-	if (idx === -1) {
-		return all;
-	}
-
-	return all.slice(idx + 1);
+	return rows.map(toDomainMessage);
 }
 
 export async function saveRideMessage(
@@ -63,17 +77,41 @@ export async function saveRideMessage(
 		}
 	}
 
-	const [inserted] = await db
-		.insert(rideMessage)
-		.values({
-			rideId: input.rideId,
-			senderId: input.senderId,
-			senderName: input.senderName,
-			senderRole: input.senderRole,
-			content: input.content,
-			clientId: input.clientId ?? null
-		})
-		.returning();
+	let inserted: typeof rideMessage.$inferSelect;
+	try {
+		const [row] = await db
+			.insert(rideMessage)
+			.values({
+				rideId: input.rideId,
+				senderId: input.senderId,
+				senderName: input.senderName,
+				senderRole: input.senderRole,
+				content: input.content,
+				clientId: input.clientId ?? null
+			})
+			.returning();
+		inserted = row;
+	} catch (e) {
+		const pgCode = (e as { code?: string; cause?: { code?: string } })?.code ??
+			(e as { cause?: { code?: string } })?.cause?.code;
+		if (pgCode === '23505' && input.clientId) {
+			const [existing] = await db
+				.select()
+				.from(rideMessage)
+				.where(
+					and(
+						eq(rideMessage.rideId, input.rideId),
+						eq(rideMessage.senderId, input.senderId),
+						eq(rideMessage.clientId, input.clientId)
+					)
+				)
+				.limit(1);
+			if (existing) {
+				return { ...toDomainMessage(existing), _deduplicated: true };
+			}
+		}
+		throw e;
+	}
 
 	await markRideAsRead(inserted.senderId, inserted.rideId, inserted.createdAt);
 
@@ -90,21 +128,11 @@ export async function getLastReadAt(userId: string, rideId: string): Promise<str
 	return row ? row.readAt.toISOString() : null;
 }
 
-const recentReadCache = new Map<string, { ts: number; readAt: string }>();
-
 export async function markRideAsRead(
 	userId: string,
 	rideId: string,
 	at?: Date
 ): Promise<string> {
-	const cacheKey = `${userId}:${rideId}`;
-	if (!at) {
-		const cached = recentReadCache.get(cacheKey);
-		if (cached && Date.now() - cached.ts < 500) {
-			return cached.readAt;
-		}
-	}
-
 	const targetExpr = at ? sql`${at.toISOString()}::timestamptz` : sql`now()`;
 
 	const [row] = await db
@@ -117,17 +145,65 @@ export async function markRideAsRead(
 		.returning({ readAt: chatReadCursor.readAt });
 
 	const readAtIso = (row?.readAt ?? at ?? new Date()).toISOString();
-	if (recentReadCache.size > 500) {
-		const cutoff = Date.now() - 5000;
-		for (const [k, v] of recentReadCache.entries()) {
-			if (v.ts < cutoff) recentReadCache.delete(k);
-		}
-	}
-	recentReadCache.set(cacheKey, { ts: Date.now(), readAt: readAtIso });
 
 	void markChatNotificationsReadForRide(userId, rideId).catch(() => {});
 
 	return readAtIso;
+}
+
+export async function getUnreadChatCountsForRides(
+	userId: string,
+	rideIds: string[]
+): Promise<Map<string, number>> {
+	const counts = new Map<string, number>();
+	if (rideIds.length === 0) return counts;
+
+	const rows = await db
+		.select({
+			rideId: rideMessage.rideId,
+			unreadCount: sql<number>`count(*)::int`
+		})
+		.from(rideMessage)
+		.leftJoin(
+			chatReadCursor,
+			and(eq(chatReadCursor.rideId, rideMessage.rideId), eq(chatReadCursor.userId, userId))
+		)
+		.where(
+			and(
+				inArray(rideMessage.rideId, rideIds),
+				ne(rideMessage.senderId, userId),
+				or(isNullCursor(), gt(rideMessage.createdAt, chatReadCursor.readAt))
+			)
+		)
+		.groupBy(rideMessage.rideId);
+
+	for (const r of rows) {
+		counts.set(r.rideId, Number(r.unreadCount ?? 0));
+	}
+	return counts;
+}
+
+function isNullCursor() {
+	return sql`${chatReadCursor.readAt} IS NULL`;
+}
+
+export async function getLatestMessagesForRides(
+	rideIds: string[]
+): Promise<Map<string, RideChatMessage>> {
+	const latest = new Map<string, RideChatMessage>();
+	if (rideIds.length === 0) return latest;
+
+	// Fetch ordered by (ride_id, created_at DESC, id DESC) using DISTINCT ON for a single fast SQL pass
+	const rows = await db
+		.selectDistinctOn([rideMessage.rideId])
+		.from(rideMessage)
+		.where(inArray(rideMessage.rideId, rideIds))
+		.orderBy(rideMessage.rideId, desc(rideMessage.createdAt), desc(rideMessage.id));
+
+	for (const row of rows) {
+		latest.set(row.rideId, toDomainMessage(row));
+	}
+	return latest;
 }
 
 export async function getOtherParticipantsMaxReadAt(

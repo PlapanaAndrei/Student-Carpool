@@ -11,6 +11,7 @@ import {
 	getOnlineUserIdsInRide,
 	realtimeHub,
 	rideRoom,
+	sessionRoom,
 	setSocketServer,
 	userRoom,
 	type TypedSocketIOServer
@@ -23,9 +24,16 @@ export interface RealtimeRideMeta extends Ride {
 
 export interface RealtimeServerDeps {
 	sessionCookieName: string;
+	allowedOrigins?: string[];
 	resolveSessionUser: (
 		token: string
-	) => Promise<{ id: string; name: string; email: string } | null>;
+	) => Promise<{
+		id: string;
+		name: string;
+		email: string;
+		sessionId?: string;
+		expiresAtMs?: number;
+	} | null>;
 	loadRide: (rideId: string) => Promise<RealtimeRideMeta | null>;
 	saveRideMessage: (
 		input: Omit<RideChatMessage, 'id' | 'createdAt'>
@@ -76,6 +84,13 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 	const authMiddleware: Parameters<TypedSocketIOServer['use']>[0] = async (socket, next) => {
 		try {
 			const currentDeps = getDeps();
+			const origin = socket.handshake.headers.origin;
+			if (origin && currentDeps.allowedOrigins && currentDeps.allowedOrigins.length > 0) {
+				if (!currentDeps.allowedOrigins.includes(origin)) {
+					return next(new Error('FORBIDDEN_ORIGIN'));
+				}
+			}
+
 			const token = parseCookieValue(
 				socket.handshake.headers.cookie,
 				currentDeps.sessionCookieName
@@ -104,9 +119,6 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 		io.use(authMiddleware);
 	}
 
-	// Per-(userId:rideId) cooldown to prevent duplicate chat:read storms from exhausting the DB pool
-	const lastReadByKey = new Map<string, { ts: number; readAt: string }>();
-
 	io.on('connection', (socket) => {
 		const user = socket.data.user;
 		if (!user) {
@@ -114,17 +126,28 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 			return;
 		}
 
+		const isSessionExpired = (): boolean =>
+			typeof user.expiresAtMs === 'number' && user.expiresAtMs <= Date.now();
+
 		socket.join(userRoom(user.id));
+		if (user.sessionId) {
+			socket.join(sessionRoom(user.sessionId));
+		}
 
 		socket.on('chat:join', async (rideId, ack) => {
 			try {
+				if (isSessionExpired()) {
+					socket.disconnect(true);
+					ack?.({ ok: false, error: 'Session expired', errorCode: 'UNAUTHORIZED' });
+					return;
+				}
 				if (typeof rideId !== 'string' || !rideId.trim()) {
-					ack?.({ ok: false, error: 'INVALID_RIDE' });
+					ack?.({ ok: false, error: 'INVALID_RIDE', errorCode: 'INVALID_RIDE' });
 					return;
 				}
 				const ride = await getDeps().loadRide(rideId);
 				if (!ride) {
-					ack?.({ ok: false, error: 'RIDE_NOT_FOUND' });
+					ack?.({ ok: false, error: 'RIDE_NOT_FOUND', errorCode: 'RIDE_NOT_FOUND' });
 					return;
 				}
 				assertCanAccessRideChat(ride, user.id);
@@ -134,9 +157,10 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 				realtimeHub.publishPresence(rideId);
 				ack?.({ ok: true, onlineUserIds });
 			} catch (err) {
+				const errorCode = err instanceof DomainError ? err.code : 'CHAT_JOIN_FAILED';
 				const message =
 					err instanceof DomainError ? err.message : 'Unable to join ride chat';
-				ack?.({ ok: false, error: message });
+				ack?.({ ok: false, error: message, errorCode });
 			}
 		});
 
@@ -148,15 +172,20 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 
 		socket.on('chat:send', async (payload, ack) => {
 			try {
+				if (isSessionExpired()) {
+					socket.disconnect(true);
+					ack?.({ ok: false, error: 'Session expired', errorCode: 'UNAUTHORIZED' });
+					return;
+				}
 				if (!payload || typeof payload.rideId !== 'string') {
-					ack?.({ ok: false, error: 'Invalid payload' });
+					ack?.({ ok: false, error: 'Invalid payload', errorCode: 'INVALID_PAYLOAD' });
 					return;
 				}
 
 				const currentDeps = getDeps();
 				const ride = await currentDeps.loadRide(payload.rideId);
 				if (!ride) {
-					ack?.({ ok: false, error: 'Ride not found' });
+					ack?.({ ok: false, error: 'Ride not found', errorCode: 'RIDE_NOT_FOUND' });
 					return;
 				}
 
@@ -181,6 +210,11 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 				const participants = getRideChatParticipantIds(ride);
 				if (!_deduplicated) {
 					realtimeHub.publishMessage(payload.rideId, saved, participants);
+					realtimeHub.publishRead(
+						payload.rideId,
+						{ rideId: payload.rideId, userId: user.id, readAt: saved.createdAt },
+						participants
+					);
 				}
 				ack?.({ ok: true, message: saved });
 
@@ -203,14 +237,19 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 					}
 				}
 			} catch (err) {
+				const errorCode = err instanceof DomainError ? err.code : 'CHAT_SEND_FAILED';
 				const message =
 					err instanceof DomainError ? err.message : 'Message could not be sent.';
-				ack?.({ ok: false, error: message });
+				ack?.({ ok: false, error: message, errorCode });
 			}
 		});
 
 		socket.on('chat:typing', async (payload) => {
 			try {
+				if (isSessionExpired()) {
+					socket.disconnect(true);
+					return;
+				}
 				if (!payload || typeof payload.rideId !== 'string') return;
 				const ride = await getDeps().loadRide(payload.rideId);
 				if (!ride) return;
@@ -235,14 +274,13 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 
 		socket.on('chat:read', async (payload, ack) => {
 			try {
-				if (!payload || typeof payload.rideId !== 'string') {
-					ack?.({ ok: false, error: 'Invalid ride' });
+				if (isSessionExpired()) {
+					socket.disconnect(true);
+					ack?.({ ok: false, error: 'Session expired' });
 					return;
 				}
-				const throttleKey = `${user.id}:${payload.rideId}`;
-				const cached = lastReadByKey.get(throttleKey);
-				if (cached && Date.now() - cached.ts < 500) {
-					ack?.({ ok: true, readAt: cached.readAt });
+				if (!payload || typeof payload.rideId !== 'string') {
+					ack?.({ ok: false, error: 'Invalid ride' });
 					return;
 				}
 
@@ -255,13 +293,6 @@ export function wireRealtimeServer(io: TypedSocketIOServer, deps: RealtimeServer
 				assertCanAccessRideChat(ride, user.id);
 
 				const readAt = await currentDeps.markRideAsRead(user.id, payload.rideId);
-				if (lastReadByKey.size > 500) {
-					const cutoff = Date.now() - 5000;
-					for (const [k, v] of lastReadByKey.entries()) {
-						if (v.ts < cutoff) lastReadByKey.delete(k);
-					}
-				}
-				lastReadByKey.set(throttleKey, { ts: Date.now(), readAt });
 				const participants = getRideChatParticipantIds(ride);
 				realtimeHub.publishRead(
 					payload.rideId,

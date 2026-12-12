@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import {
 	appUser,
@@ -148,8 +148,11 @@ export async function listUserNotificationsPage(
 ): Promise<{ notifications: NotificationItem[]; hasMore: boolean }> {
 	const rawLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit!) : 30;
 	const limit = Math.min(Math.max(rawLimit, 1), 100);
-	const rawOffset = Number.isFinite(options.offset) ? Math.trunc(options.offset!) : 0;
-	const offset = Math.max(rawOffset, 0);
+	const rawOffset =
+		Number.isFinite(options.offset) && Number.isSafeInteger(Math.trunc(options.offset!))
+			? Math.trunc(options.offset!)
+			: 0;
+	const offset = Math.min(Math.max(rawOffset, 0), 100_000);
 	const filter = options.filter ?? 'all';
 
 	const conditions = [eq(notification.userId, userId)];
@@ -158,7 +161,7 @@ export async function listUserNotificationsPage(
 	} else if (filter === 'reminder') {
 		conditions.push(eq(notification.type, 'ride_reminder'));
 	} else if (filter === 'booking') {
-		conditions.push(eq(notification.category, 'booking'));
+		conditions.push(eq(notification.category, 'booking'), ne(notification.type, 'ride_reminder'));
 	} else if (filter === 'chat' || filter === 'system') {
 		conditions.push(eq(notification.category, filter as NotificationCategory));
 	}
@@ -171,10 +174,8 @@ export async function listUserNotificationsPage(
 		.limit(limit + 1)
 		.offset(offset);
 
-	const filteredRows =
-		filter === 'booking' ? rows.filter((r) => r.type !== 'ride_reminder') : rows;
-	const hasMore = filteredRows.length > limit;
-	const sliced = hasMore ? filteredRows.slice(0, limit) : filteredRows;
+	const hasMore = rows.length > limit;
+	const sliced = hasMore ? rows.slice(0, limit) : rows;
 
 	return {
 		notifications: sliced.map(toNotificationItem),
@@ -259,22 +260,31 @@ export async function createNotification(
 	}
 
 	if (!record) {
-		const [created] = await db
-			.insert(notification)
-			.values({
-				userId: input.userId,
-				type: input.type,
-				category: getCategoryForType(input.type),
-				title: input.title,
-				body: input.body,
-				link: input.link ?? null,
-				rideId: input.rideId ?? null,
-				actorName: input.actorName ?? null,
-				metadata: input.metadata ? JSON.stringify(input.metadata) : null,
-				dedupeKey: input.dedupeKey ?? null
-			})
-			.returning();
-		record = created;
+		try {
+			const [created] = await db
+				.insert(notification)
+				.values({
+					userId: input.userId,
+					type: input.type,
+					category: getCategoryForType(input.type),
+					title: input.title,
+					body: input.body,
+					link: input.link ?? null,
+					rideId: input.rideId ?? null,
+					actorName: input.actorName ?? null,
+					metadata: input.metadata ? JSON.stringify(input.metadata) : null,
+					dedupeKey: input.dedupeKey ?? null
+				})
+				.returning();
+			record = created;
+		} catch (e) {
+			const pgCode = (e as { code?: string; cause?: { code?: string } })?.code ??
+				(e as { cause?: { code?: string } })?.cause?.code;
+			if (pgCode === '23505' && input.dedupeKey) {
+				return null;
+			}
+			throw e;
+		}
 	}
 
 	if (!record) return null;
@@ -369,6 +379,44 @@ export async function markBookingNotificationActioned(
 
 	const unreadCount = await getUnreadNotificationCount(userId);
 	realtimeHub.publishNotificationCount(userId, unreadCount);
+}
+
+export async function markRidePendingBookingNotificationsActioned(
+	driverId: string,
+	rideId: string,
+	actionStatus: 'cancelled' | 'rejected' = 'cancelled'
+): Promise<void> {
+	const candidates = await db
+		.select()
+		.from(notification)
+		.where(
+			and(
+				eq(notification.userId, driverId),
+				eq(notification.rideId, rideId),
+				eq(notification.type, 'booking_requested')
+			)
+		);
+
+	let mutated = false;
+	const now = new Date();
+	for (const row of candidates) {
+		const meta = parseNotificationMetadata(row.metadata) ?? {};
+		if (meta.actionStatus) continue;
+		const nextMeta: NotificationMetadata = { ...meta, actionStatus };
+		await db
+			.update(notification)
+			.set({
+				readAt: row.readAt ?? now,
+				metadata: JSON.stringify(nextMeta)
+			})
+			.where(eq(notification.id, row.id));
+		mutated = true;
+	}
+
+	if (mutated) {
+		const unreadCount = await getUnreadNotificationCount(driverId);
+		realtimeHub.publishNotificationCount(driverId, unreadCount);
+	}
 }
 
 export async function markNotificationRead(

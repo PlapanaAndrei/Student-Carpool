@@ -9,6 +9,7 @@
 	import Users from '@lucide/svelte/icons/users';
 	import X from '@lucide/svelte/icons/x';
 	import { realtime } from '$lib/client/realtime.svelte';
+	import { localizeApiError } from '$lib/i18n/domainErrors';
 	import * as m from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import {
@@ -59,6 +60,10 @@
 	let sending = $state(false);
 	let canSend = $state(untrack(() => initialCanSend));
 	let errorMsg = $state<string | null>(null);
+
+	$effect(() => {
+		canSend = initialCanSend;
+	});
 	let typingUsers = $state<Record<string, { name: string; expiresAt: number }>>({});
 	let onlineUserIds = $state<string[]>([]);
 	let otherReadAt = $state<string | null>(untrack(() => initialOtherReadAt));
@@ -161,27 +166,35 @@
 		}
 	}
 
-	function mergeMessages(incoming: RideChatMessage[]) {
+	function mergeMessages(incoming: RideChatMessage[]): number {
 		const byId = new Map<string, DisplayMessage>();
 		for (const existing of messages) {
 			byId.set(existing.id, existing);
 		}
+		let insertedOtherCount = 0;
 		for (const msg of incoming) {
+			const hadById = byId.has(msg.id);
+			let matchedOptimistic = false;
 			if (msg.clientId) {
 				for (const [k, v] of byId.entries()) {
 					if (v.clientId === msg.clientId && k !== msg.id) {
 						byId.delete(k);
+						matchedOptimistic = true;
 					}
 				}
+			}
+			if (!hadById && !matchedOptimistic && msg.senderId !== currentUserId) {
+				insertedOtherCount += 1;
 			}
 			byId.set(msg.id, msg);
 		}
 		messages = Array.from(byId.values()).sort((a, b) =>
 			a.createdAt.localeCompare(b.createdAt)
 		);
+		return insertedOtherCount;
 	}
 
-	function upsertMessage(incoming: RideChatMessage) {
+	function upsertMessage(incoming: RideChatMessage): boolean {
 		const existingIdx = messages.findIndex(
 			(msg) =>
 				msg.id === incoming.id ||
@@ -192,10 +205,11 @@
 			const updated = [...messages];
 			updated[existingIdx] = incoming;
 			messages = updated.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-			return;
+			return false;
 		}
 
 		messages = [...messages, incoming].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+		return true;
 	}
 
 	let lastMarkReadSentAt = 0;
@@ -272,7 +286,17 @@
 		}, 1000);
 
 		const onVisibility = () => {
-			if (document.visibilityState === 'visible') {
+			if (document.visibilityState === 'hidden') {
+				// Leave active-room presence so backgrounded tabs still receive notifications & Web Push
+				realtime.leaveRide(currentRide);
+			} else if (document.visibilityState === 'visible') {
+				void realtime.joinRide(currentRide).then((res) => {
+					if (!disposed && res.ok && res.onlineUserIds) {
+						onlineUserIds = res.onlineUserIds;
+					}
+				});
+				const latest = [...messages].reverse().find((msg) => !msg._pending && !msg._failed);
+				void syncHistory(latest?.id);
 				markRead();
 			}
 		};
@@ -289,11 +313,14 @@
 
 				if (!res.ok) {
 					const body = await res.json().catch(() => ({}));
-					if (res.status === 403) {
+					const code =
+						body.error ||
+						(res.status === 404 ? 'RIDE_NOT_FOUND' : res.status === 403 ? 'CHAT_ACCESS_DENIED' : undefined);
+					if (res.status === 403 || res.status === 404) {
 						canSend = false;
-						errorMsg = body.message || m.chat_err_load();
+						errorMsg = localizeApiError(code, m.chat_err_load());
 					} else if (!afterId) {
-						errorMsg = body.message || m.chat_err_load();
+						errorMsg = localizeApiError(code, m.chat_err_load());
 					}
 					return;
 				}
@@ -312,7 +339,11 @@
 				errorMsg = null;
 
 				if (!afterId || data.messages.length > 0) {
-					mergeMessages(data.messages);
+					const addedOthers = mergeMessages(data.messages);
+					if (afterId && addedOthers > 0 && !isNearBottom()) {
+						unseenBelow += addedOthers;
+						showScrollBtn = true;
+					}
 				}
 
 				markRead();
@@ -333,14 +364,14 @@
 		const offMessage = realtime.on('chat:message', (incoming) => {
 			if (disposed || incoming.rideId !== currentRide) return;
 			const shouldStick = isNearBottom() || incoming.senderId === userId;
-			upsertMessage(incoming);
+			const inserted = upsertMessage(incoming);
 			clearTypingUser(incoming.senderId);
 			if (shouldStick) {
 				if (incoming.senderId !== userId) {
 					markRead(true);
 				}
 				void scrollToBottom(true);
-			} else {
+			} else if (inserted && incoming.senderId !== userId) {
 				unseenBelow += 1;
 				showScrollBtn = true;
 			}
@@ -370,13 +401,15 @@
 			onlineUserIds = payload.onlineUserIds;
 		});
 
-		// Join ride room over Socket.IO
-		void realtime.joinRide(currentRide).then((res) => {
-			if (disposed) return;
-			if (res.ok && res.onlineUserIds) {
-				onlineUserIds = res.onlineUserIds;
-			}
-		});
+		// Join ride room over Socket.IO only when tab is visible
+		if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+			void realtime.joinRide(currentRide).then((res) => {
+				if (disposed) return;
+				if (res.ok && res.onlineUserIds) {
+					onlineUserIds = res.onlineUserIds;
+				}
+			});
+		}
 
 		if (seededMessages !== undefined) {
 			loading = false;
@@ -405,14 +438,15 @@
 		};
 	});
 
-	// Event-driven reconnect backfill: fires on every Socket.IO reconnect (even sub-second drops)
-	let lastHandledConnectCount = untrack(() => realtime.connectCount);
+	// Event-driven reconnect backfill: fires ONLY on actual reconnects (not initial SSR hydration)
+	let lastHandledReconnectCount = untrack(() => realtime.reconnectCount);
 	$effect(() => {
-		const count = realtime.connectCount;
+		const count = realtime.reconnectCount;
 		const currentRide = rideId;
-		if (count <= lastHandledConnectCount || !currentRide) return;
-		lastHandledConnectCount = count;
+		if (count <= lastHandledReconnectCount || !currentRide) return;
+		lastHandledReconnectCount = count;
 
+		const ac = new AbortController();
 		const latest = untrack(() =>
 			[...messages].reverse().find((msg) => !msg._pending && !msg._failed)
 		);
@@ -420,8 +454,17 @@
 			? `/api/rides/${encodeURIComponent(currentRide)}/messages?after=${encodeURIComponent(latest.id)}`
 			: `/api/rides/${encodeURIComponent(currentRide)}/messages`;
 
-		void fetch(url)
-			.then((res) => (res.ok ? res.json() : null))
+		void fetch(url, { signal: ac.signal })
+			.then(async (res) => {
+				if (res.status === 403 || res.status === 404) {
+					canSend = false;
+					const body = await res.json().catch(() => ({}));
+					const code = body.error || (res.status === 404 ? 'RIDE_NOT_FOUND' : 'CHAT_ACCESS_DENIED');
+					errorMsg = localizeApiError(code, m.chat_err_load());
+					return null;
+				}
+				return res.ok ? res.json() : null;
+			})
 			.then(
 				(
 					data: {
@@ -436,18 +479,24 @@
 						otherReadAt = data.otherReadAt;
 					}
 					if (data.messages && data.messages.length > 0) {
-						mergeMessages(data.messages);
+						const addedOthers = mergeMessages(data.messages);
 						if (isNearBottom()) {
 							markRead();
 							void scrollToBottom(true);
+						} else if (addedOthers > 0) {
+							unseenBelow += addedOthers;
+							showScrollBtn = true;
 						}
 					}
 				}
 			)
 			.catch(() => {});
+
+		return () => ac.abort();
 	});
 
 	async function dispatchMessage(content: string, existingClientId?: string) {
+		if (sending || !canSend) return;
 		const clientId =
 			existingClientId ??
 			(typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -470,7 +519,9 @@
 		};
 
 		if (existingClientId) {
-			messages = messages.map((msg) => (msg.clientId === existingClientId ? optimisticMsg : msg));
+			messages = messages.map((msg) =>
+				msg.clientId === existingClientId && (msg._failed || msg._pending) ? optimisticMsg : msg
+			);
 		} else {
 			messages = [...messages, optimisticMsg];
 		}
@@ -482,10 +533,20 @@
 		try {
 			const res = await realtime.sendMessage(rideId, content, clientId);
 			if (!res.ok) {
+				if (
+					res.errorCode === 'RIDE_NOT_FOUND' ||
+					res.errorCode === 'CHAT_CLOSED' ||
+					res.errorCode === 'CHAT_ACCESS_DENIED'
+				) {
+					canSend = false;
+				}
+				// Only mark the still-pending optimistic bubble as failed (never clobber an already-delivered server message)
 				messages = messages.map((msg) =>
-					msg.clientId === clientId ? { ...msg, _pending: false, _failed: true } : msg
+					msg.id === optimisticId && msg._pending
+						? { ...msg, _pending: false, _failed: true }
+						: msg
 				);
-				errorMsg = res.error || m.chat_err_send();
+				errorMsg = localizeApiError(res.errorCode, m.chat_err_send());
 				return;
 			}
 
@@ -495,7 +556,9 @@
 			}
 		} catch {
 			messages = messages.map((msg) =>
-				msg.clientId === clientId ? { ...msg, _pending: false, _failed: true } : msg
+				msg.id === optimisticId && msg._pending
+					? { ...msg, _pending: false, _failed: true }
+					: msg
 			);
 			errorMsg = m.chat_err_network_send();
 		} finally {
@@ -536,11 +599,11 @@
 		<div class="flex items-center justify-between gap-3">
 			<div class="min-w-0 flex-1">
 				<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-					<h4 class="text-sm font-bold text-slate-900 dark:text-neutral-100 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words min-w-0">
+					<h2 class="text-sm font-bold text-slate-900 dark:text-neutral-100 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 break-words min-w-0">
 						<span>{origin}</span>
 						<ArrowRight class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
 						<span>{destination}</span>
-					</h4>
+					</h2>
 					{#if realtime.status === 'reconnecting'}
 						<span class="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border shrink-0 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
 							<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
@@ -585,13 +648,16 @@
 	</div>
 
 	{#if errorMsg}
-		<div class="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300 shrink-0">
+		<div
+			role="alert"
+			class="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300 shrink-0"
+		>
 			<span class="min-w-0 break-words">{errorMsg}</span>
 			<button
 				type="button"
 				onclick={() => (errorMsg = null)}
-				aria-label={m.notif_toast_dismiss()}
-				class="shrink-0 text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 p-0.5"
+				aria-label={m.common_close()}
+				class="shrink-0 inline-flex h-7 w-7 items-center justify-center rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors"
 			>
 				<X class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
@@ -602,6 +668,8 @@
 	<div class="relative flex-1 min-h-0 flex flex-col">
 		<div
 			bind:this={messagesContainer}
+			role="log"
+			aria-live="polite"
 			onscroll={handleScroll}
 			class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4"
 		>
@@ -612,7 +680,7 @@
 					<div class="h-8 w-36 rounded-2xl bg-slate-200 dark:bg-neutral-900"></div>
 				</div>
 			{:else if messages.length === 0 && !errorMsg}
-				<p class="text-xs text-slate-400 dark:text-neutral-500 text-center py-10">{m.chat_empty()}</p>
+				<p class="text-xs text-slate-500 dark:text-neutral-400 text-center py-10">{m.chat_empty()}</p>
 			{:else}
 				{#each groupedMessages as entry (entry.msg.id)}
 					{@const msg = entry.msg}
@@ -654,27 +722,30 @@
 						</div>
 
 						{#if msg._failed}
-							<div class="flex items-center gap-2 mt-1 px-1 text-[10px] text-rose-600 dark:text-rose-400">
+							<div class="flex items-center gap-1.5 mt-1 px-1 text-[10px] text-rose-600 dark:text-rose-400">
 								<span>{m.chat_failed()}</span>
-								<button
-									type="button"
-									onclick={() => dispatchMessage(msg.content, msg.clientId)}
-									class="inline-flex items-center gap-1 font-semibold underline hover:text-rose-800 dark:hover:text-rose-300"
-								>
-									<RotateCw class="h-2.5 w-2.5" aria-hidden="true" />
-									{m.chat_retry()}
-								</button>
+								{#if canSend}
+									<button
+										type="button"
+										disabled={sending}
+										onclick={() => dispatchMessage(msg.content, msg.clientId)}
+										class="inline-flex items-center gap-1 font-semibold underline hover:text-rose-800 dark:hover:text-rose-300 disabled:opacity-50"
+									>
+										<RotateCw class="h-2.5 w-2.5" aria-hidden="true" />
+										{m.chat_retry()}
+									</button>
+								{/if}
 								<button
 									type="button"
 									onclick={() => dismissFailedMessage(msg.id)}
-									aria-label={m.notif_toast_dismiss()}
-									class="hover:text-rose-800 dark:hover:text-rose-300"
+									aria-label={m.common_close()}
+									class="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-800 dark:hover:text-rose-300"
 								>
 									<X class="h-3 w-3" aria-hidden="true" />
 								</button>
 							</div>
 						{:else}
-							<span class="text-[10px] text-slate-400 dark:text-neutral-500 mt-0.5 px-1">
+							<span class="text-[10px] tabular-nums text-slate-500 dark:text-neutral-400 mt-0.5 px-1">
 								{msg._pending ? m.chat_sending() : formatTime(msg.createdAt)}
 								{#if isOwn && !msg._pending}
 									· {isRead ? m.chat_read() : m.chat_sent()}
@@ -703,7 +774,10 @@
 
 	<!-- Typing indicator -->
 	{#if activeTypingNames.length > 0}
-		<div class="px-4 py-1.5 text-[11px] text-slate-500 dark:text-neutral-400 italic bg-slate-50 dark:bg-neutral-950 border-t border-slate-100 dark:border-neutral-800 shrink-0">
+		<div
+			aria-live="polite"
+			class="px-4 py-1.5 text-[11px] text-slate-500 dark:text-neutral-400 italic bg-slate-50 dark:bg-neutral-950 border-t border-slate-100 dark:border-neutral-800 shrink-0"
+		>
 			{activeTypingNames.length === 1
 				? m.chat_typing_one({ names: activeTypingNames[0] })
 				: m.chat_typing_many({ names: activeTypingNames.join(', ') })}
@@ -722,8 +796,9 @@
 					onkeydown={handleKeydown}
 					rows="1"
 					maxlength={MAX_CHAT_MESSAGE_LENGTH}
+					aria-label={m.chat_input_label()}
 					placeholder={m.chat_input_placeholder()}
-					class="min-w-0 flex-1 resize-none rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+					class="min-w-0 flex-1 resize-none field-sizing-content max-h-28 overflow-y-auto rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 				></textarea>
 
 				<button
@@ -737,7 +812,7 @@
 			</div>
 
 			{#if draft.length > MAX_CHAT_MESSAGE_LENGTH - 150}
-				<p class="text-[10px] text-slate-400 text-right mt-1">
+				<p class="text-[10px] tabular-nums text-slate-500 dark:text-neutral-400 text-right mt-1">
 					{draft.length} / {MAX_CHAT_MESSAGE_LENGTH}
 				</p>
 			{/if}

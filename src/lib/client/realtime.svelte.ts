@@ -13,8 +13,11 @@ type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnect
 class RealtimeClient {
 	status = $state<ConnectionStatus>('disconnected');
 	connectCount = $state(0);
+	reconnectCount = $state(0);
 	private socket: TypedClientSocket | null = null;
 	private currentUserId: string | null = null;
+	private hasConnectedOnce = false;
+	private reconnectAttemptHandler: (() => void) | null = null;
 	private joinedRides = new Set<string>();
 	private listeners = new Map<keyof ServerToClientEvents, Set<(...args: any[]) => void>>();
 
@@ -30,6 +33,7 @@ class RealtimeClient {
 		const preserveRides = this.currentUserId === null;
 		this.teardownSocket(!preserveRides);
 		this.currentUserId = userId;
+		this.hasConnectedOnce = false;
 		this.status = 'connecting';
 
 		const socket: TypedClientSocket = io({
@@ -47,9 +51,24 @@ class RealtimeClient {
 		socket.on('connect', () => {
 			this.status = 'connected';
 			this.connectCount += 1;
+			if (this.hasConnectedOnce) {
+				this.reconnectCount += 1;
+			}
+			this.hasConnectedOnce = true;
+
 			// Automatically rejoin all active ride rooms after initial connect or reconnect
-			for (const rideId of this.joinedRides) {
-				socket.emit('chat:join', rideId);
+			for (const rideId of Array.from(this.joinedRides)) {
+				socket.emit('chat:join', rideId, (ack) => {
+					if (
+						ack &&
+						!ack.ok &&
+						(ack.errorCode === 'RIDE_NOT_FOUND' ||
+							ack.errorCode === 'CHAT_ACCESS_DENIED' ||
+							ack.error === 'RIDE_NOT_FOUND')
+					) {
+						this.joinedRides.delete(rideId);
+					}
+				});
 			}
 		});
 
@@ -57,11 +76,18 @@ class RealtimeClient {
 			this.status = this.currentUserId ? 'reconnecting' : 'disconnected';
 		});
 
-		socket.io.on('reconnect_attempt', () => {
+		const onReconnectAttempt = () => {
 			this.status = 'reconnecting';
-		});
+		};
+		this.reconnectAttemptHandler = onReconnectAttempt;
+		socket.io.on('reconnect_attempt', onReconnectAttempt);
 
-		socket.on('connect_error', () => {
+		socket.on('connect_error', (err) => {
+			if (err?.message === 'UNAUTHORIZED' || err?.message === 'FORBIDDEN_ORIGIN') {
+				// Stop infinite reconnect hammering once session has expired or been revoked
+				this.teardownSocket(true);
+				return;
+			}
 			this.status = this.currentUserId ? 'reconnecting' : 'disconnected';
 		});
 
@@ -75,10 +101,15 @@ class RealtimeClient {
 
 	private teardownSocket(clearRides: boolean): void {
 		this.currentUserId = null;
+		this.hasConnectedOnce = false;
 		if (clearRides) {
 			this.joinedRides.clear();
 		}
 		if (this.socket) {
+			if (this.reconnectAttemptHandler) {
+				this.socket.io.off('reconnect_attempt', this.reconnectAttemptHandler);
+				this.reconnectAttemptHandler = null;
+			}
 			this.socket.removeAllListeners();
 			this.socket.disconnect();
 			this.socket = null;
@@ -115,9 +146,18 @@ class RealtimeClient {
 			return { ok: true };
 		}
 		try {
-			return await sock.timeout(6000).emitWithAck('chat:join', rideId);
+			const ack = await sock.timeout(6000).emitWithAck('chat:join', rideId);
+			if (
+				!ack.ok &&
+				(ack.errorCode === 'RIDE_NOT_FOUND' ||
+					ack.errorCode === 'CHAT_ACCESS_DENIED' ||
+					ack.error === 'RIDE_NOT_FOUND')
+			) {
+				this.joinedRides.delete(rideId);
+			}
+			return ack;
 		} catch {
-			return { ok: false, error: 'Join timed out' };
+			return { ok: false, error: 'Join timed out', errorCode: 'TIMEOUT' };
 		}
 	}
 
@@ -140,7 +180,7 @@ class RealtimeClient {
 					.timeout(8000)
 					.emitWithAck('chat:send', { rideId, content, clientId });
 			} catch {
-				return { ok: false, error: 'Timeout' };
+				return { ok: false, error: 'Timeout', errorCode: 'TIMEOUT' };
 			}
 		}
 
@@ -153,11 +193,15 @@ class RealtimeClient {
 			});
 			const body = await res.json().catch(() => ({}));
 			if (!res.ok) {
-				return { ok: false, error: body.message || 'Send failed' };
+				return {
+					ok: false,
+					error: body.message || 'Send failed',
+					errorCode: body.error || (res.status === 404 ? 'RIDE_NOT_FOUND' : res.status === 403 ? 'CHAT_CLOSED' : 'CHAT_SEND_FAILED')
+				};
 			}
 			return { ok: true, message: body.message };
 		} catch {
-			return { ok: false, error: 'Network error' };
+			return { ok: false, error: 'Network error', errorCode: 'NETWORK_ERROR' };
 		}
 	}
 

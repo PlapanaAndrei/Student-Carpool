@@ -26,6 +26,10 @@ export function userRoom(userId: string): string {
 	return `user:${userId}`;
 }
 
+export function sessionRoom(sessionId: string): string {
+	return `session:${sessionId}`;
+}
+
 export function setSocketServer(io: TypedSocketIOServer | null): void {
 	g[IO_KEY] = io;
 }
@@ -153,6 +157,31 @@ export const realtimeHub = {
 
 		if (removed) {
 			this.publishPresence(rideId);
+		}
+	},
+
+	disconnectSession(sessionId: string): void {
+		const io = getSocketServer();
+		if (!io) return;
+
+		const room = io.sockets.adapter.rooms.get(sessionRoom(sessionId));
+		if (!room) return;
+		for (const sid of Array.from(room)) {
+			io.sockets.sockets.get(sid)?.disconnect(true);
+		}
+	},
+
+	disconnectUserSessions(userId: string, exceptSessionId?: string): void {
+		const io = getSocketServer();
+		if (!io) return;
+
+		const room = io.sockets.adapter.rooms.get(userRoom(userId));
+		if (!room) return;
+		for (const sid of Array.from(room)) {
+			const sock = io.sockets.sockets.get(sid);
+			if (!sock) continue;
+			if (exceptSessionId && sock.data?.user?.sessionId === exceptSessionId) continue;
+			sock.disconnect(true);
 		}
 	}
 };

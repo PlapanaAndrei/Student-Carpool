@@ -127,8 +127,10 @@ export async function notifyRideReminder(params: {
 	origin: string;
 	destination: string;
 	minutesBefore: number;
-}): Promise<boolean> {
+	windowTag?: string;
+}): Promise<'sent' | 'skipped' | 'error'> {
 	try {
+		const tag = params.windowTag ?? `${params.minutesBefore}m`;
 		const created = await createNotification({
 			userId: params.userId,
 			type: 'ride_reminder',
@@ -136,17 +138,17 @@ export async function notifyRideReminder(params: {
 			body: `Your ride ${params.origin} -> ${params.destination} departs in about ${params.minutesBefore} minutes.`,
 			link: `/chat?ride=${encodeURIComponent(params.rideId)}`,
 			rideId: params.rideId,
-			dedupeKey: `ride_reminder:${params.rideId}:${params.minutesBefore}m`,
+			dedupeKey: `ride_reminder:${params.rideId}:${tag}`,
 			metadata: {
 				origin: params.origin,
 				destination: params.destination,
 				minutesBefore: params.minutesBefore
 			}
 		});
-		return created !== null;
+		return created !== null ? 'sent' : 'skipped';
 	} catch (err) {
 		console.error('[notifications] notifyRideReminder failed:', err);
-		return false;
+		return 'error';
 	}
 }
 
