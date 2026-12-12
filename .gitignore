@@ -165,3 +165,5 @@ dist
 AGENTS.md
 SKILLS.md
 GEMINI.md
+build/
+graphify-out/

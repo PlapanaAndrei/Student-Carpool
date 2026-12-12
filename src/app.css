@@ -1,0 +1,138 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+	html {
+		color-scheme: light;
+		overflow-x: clip;
+	}
+	body {
+		overflow-x: clip;
+	}
+	html.dark {
+		color-scheme: dark;
+		background-color: #000000;
+	}
+
+	button:not(:disabled),
+	[role='button']:not([aria-disabled='true']),
+	select:not(:disabled) {
+		cursor: pointer;
+	}
+
+	a:focus-visible,
+	button:focus-visible,
+	input:focus-visible,
+	select:focus-visible,
+	textarea:focus-visible,
+	[tabindex]:focus-visible {
+		outline: 2px solid #2563eb;
+		outline-offset: 2px;
+	}
+
+	/* Layered so Tailwind v4 @layer utilities (top/bottom/right positioning) override cleanly */
+	.toast-popover-host[popover] {
+		inset: unset;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		overflow: visible;
+		opacity: 0;
+		transition: opacity 0.16s ease-out, display 0.16s ease-out, overlay 0.16s ease-out;
+		transition-behavior: allow-discrete;
+	}
+
+	.toast-popover-host[popover]:is(:popover-open, .\:popover-open) {
+		opacity: 1;
+
+		@starting-style {
+			opacity: 0;
+		}
+	}
+}
+
+dialog:modal {
+	overscroll-behavior: contain;
+}
+
+dialog {
+	opacity: 0;
+	transition-property: opacity, transform, display, overlay;
+	transition-duration: 0.2s;
+	transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+	transition-behavior: allow-discrete;
+
+	@media (prefers-reduced-motion: no-preference) {
+		transform: scale(0.96) translateY(6px);
+	}
+}
+
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
+	background-color: rgb(0 0 0 / 0);
+	backdrop-filter: blur(0px);
+	transition-property: background-color, backdrop-filter, display, overlay;
+	transition-duration: 0.2s;
+	transition-timing-function: ease-out;
+	transition-behavior: allow-discrete;
+}
+
+dialog[open]:where(:not([data-closing])) {
+	opacity: 1;
+
+	@starting-style {
+		opacity: 0;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		transform: scale(1) translateY(0);
+
+		@starting-style {
+			transform: scale(0.96) translateY(6px);
+		}
+	}
+
+	&::backdrop {
+		background-color: rgb(0 0 0 / 0.6);
+		backdrop-filter: blur(2px);
+
+		@starting-style {
+			background-color: rgb(0 0 0 / 0);
+			backdrop-filter: blur(0px);
+		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	dialog,
+	dialog::backdrop,
+	.toast-popover-host[popover] {
+		transition-duration: 0.01ms !important;
+	}
+}
+
+@media print {
+	html,
+	body {
+		background: #ffffff !important;
+		color: #0f172a !important;
+		color-scheme: light !important;
+	}
+	html.dark * {
+		background-color: transparent !important;
+		color: #0f172a !important;
+		border-color: #cbd5e1 !important;
+		box-shadow: none !important;
+	}
+	header,
+	footer,
+	.no-print {
+		display: none !important;
+	}
+	main {
+		max-width: 100% !important;
+		padding: 0 !important;
+	}
+}
