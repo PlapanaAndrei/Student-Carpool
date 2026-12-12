@@ -29,6 +29,7 @@
 	const titleId = `modal-title-${uid}`;
 	let dialogEl = $state<HTMLDialogElement | null>(null);
 	let pressedOutside = false;
+	let previouslyFocused: HTMLElement | null = null;
 	let supportsDisplayTransition: boolean | undefined;
 
 	function canTransitionDisplay(): boolean {
@@ -86,6 +87,10 @@
 		if (!el) return;
 
 		if (open && !el.open) {
+			previouslyFocused =
+				typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+					? document.activeElement
+					: null;
 			el.removeAttribute('data-closing');
 			el.showModal();
 		} else if (!open && el.open) {
@@ -112,6 +117,10 @@
 	}
 
 	function handleCancel(e: Event) {
+		if (!dismissible) {
+			e.preventDefault();
+			return;
+		}
 		if (!dialogEl || supportsTopLayerExit()) return;
 		e.preventDefault();
 		void closeWithAnimation(dialogEl);
@@ -125,7 +134,12 @@
 		if (open) {
 			open = false;
 		}
+		const target = previouslyFocused;
+		previouslyFocused = null;
 		onclose?.();
+		if (target && target.isConnected) {
+			requestAnimationFrame(() => target.focus());
+		}
 	}
 
 	function closeModal() {
@@ -136,30 +150,32 @@
 <dialog
 	bind:this={dialogEl}
 	aria-labelledby={titleId}
-	{...({ closedby: dismissible ? 'any' : 'closerequest' } as Record<string, string>)}
+	{...({ closedby: dismissible ? 'any' : 'none' } as Record<string, string>)}
 	oncancel={handleCancel}
 	onclose={handleNativeClose}
 	onpointerdown={handlePointerDown}
 	onpointerup={handlePointerUp}
-	class="m-auto w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] {sizeClasses[size]} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] rounded-2xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 p-0 shadow-2xl overflow-y-auto overflow-x-hidden"
+	class="m-auto w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] {sizeClasses[size]} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-900 dark:text-neutral-100 p-0 shadow-2xl ring-1 ring-black/5 dark:ring-white/10 overflow-y-auto overflow-x-hidden"
 >
-	<div class="sticky top-0 z-10 flex items-start justify-between gap-3 sm:gap-4 border-b border-slate-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 px-4 sm:px-6 py-3.5 sm:py-4">
+	<div class="sticky top-0 z-10 flex items-start justify-between gap-3 sm:gap-4 border-b border-slate-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-4 sm:px-6 py-3.5 sm:py-4">
 		<div class="min-w-0">
-			<h1 id={titleId} class="text-base font-bold text-slate-900 dark:text-neutral-50 break-words">
+			<h2 id={titleId} class="text-base font-bold text-slate-900 dark:text-neutral-50 break-words">
 				{title}
-			</h1>
+			</h2>
 			{#if subtitle}
 				<p class="text-xs text-slate-500 dark:text-neutral-400 mt-0.5 break-words">{subtitle}</p>
 			{/if}
 		</div>
-		<button
-			type="button"
-			onclick={closeModal}
-			aria-label={m.notif_toast_dismiss()}
-			class="shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 dark:text-neutral-500 hover:bg-slate-100 dark:hover:bg-neutral-900 hover:text-slate-700 dark:hover:text-neutral-200 transition-colors"
-		>
-			<X class="h-4 w-4" aria-hidden="true" />
-		</button>
+		{#if dismissible}
+			<button
+				type="button"
+				onclick={closeModal}
+				aria-label={m.common_close()}
+				class="shrink-0 inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 dark:text-neutral-400 hover:bg-slate-100 dark:hover:bg-neutral-800 hover:text-slate-800 dark:hover:text-neutral-100 transition-colors"
+			>
+				<X class="h-4 w-4" aria-hidden="true" />
+			</button>
+		{/if}
 	</div>
 
 	<div class="px-4 sm:px-6 py-4 sm:py-5">

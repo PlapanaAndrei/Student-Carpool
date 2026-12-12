@@ -65,6 +65,7 @@ class ThemeManager {
 		if (typeof document === 'undefined') return;
 		const isDark = this.mode === 'dark' || (this.mode === 'system' && this.systemDark);
 		document.documentElement.classList.toggle('dark', isDark);
+		document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
 	}
 }
 

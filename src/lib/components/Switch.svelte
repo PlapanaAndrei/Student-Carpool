@@ -31,7 +31,6 @@
 		onclick={onchange}
 		class="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 p-1 transition-colors hover:border-slate-300 dark:border-neutral-700 dark:bg-neutral-900 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
 	>
-		<span class="sr-only">{label}</span>
 		<span
 			class="flex h-6 w-6 items-center justify-center rounded-full bg-white text-slate-700 shadow-sm transition-transform dark:bg-black dark:text-amber-300 {checked
 				? 'translate-x-6'
