@@ -28,6 +28,9 @@ export function bookSeat(ride: Ride, passengerId: string, now: Date = new Date()
 }
 
 export function cancelBooking(ride: Ride, passengerId: string, now: Date = new Date()): Ride {
+	if (ride.status !== 'open') {
+		throw new DomainError('RIDE_NOT_OPEN', 'Ride is not open for booking changes');
+	}
 	const target = ride.bookings.find(
 		(b) => b.passengerId === passengerId && isBookingActive(b.status)
 	);

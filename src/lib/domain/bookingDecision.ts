@@ -5,18 +5,34 @@ export type Decision = 'accept' | 'reject';
 export function respondToBooking(
 	ride: Ride,
 	actingUserId: string,
-	passengerId: string,
-	decision: Decision
+	bookingOrPassengerId: string,
+	decision: Decision,
+	now: Date = new Date()
 ): Ride {
 	if (actingUserId !== ride.driverId) {
 		throw new DomainError('NOT_DRIVER', 'Only the assigned driver can respond to booking requests');
 	}
+	if (ride.status !== 'open') {
+		throw new DomainError('RIDE_NOT_OPEN', 'Ride is not open for booking decisions');
+	}
+	if (ride.departureAt.getTime() <= now.getTime()) {
+		throw new DomainError('RIDE_DEPARTED', 'Cannot respond to bookings after departure time');
+	}
 
 	const target = ride.bookings.find(
-		(b) => b.passengerId === passengerId && b.status === 'pending'
+		(b) =>
+			b.status === 'pending' &&
+			(b.id === bookingOrPassengerId || b.passengerId === bookingOrPassengerId)
 	);
 	if (!target) {
 		throw new DomainError('PENDING_BOOKING_NOT_FOUND', 'Pending booking request not found');
+	}
+
+	if (decision === 'accept') {
+		const acceptedCount = ride.bookings.filter((b) => b.status === 'accepted').length;
+		if (acceptedCount >= ride.totalSeats) {
+			throw new DomainError('RIDE_FULL', 'No available seats remaining to accept this booking');
+		}
 	}
 
 	const status = decision === 'accept' ? 'accepted' : 'rejected';
