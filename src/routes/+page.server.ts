@@ -52,6 +52,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 			origin: r.origin,
 			destination: r.destination,
 			meetingPoint: r.meetingPoint,
+			meetingLat: r.meetingLat,
+			meetingLng: r.meetingLng,
 			departureAt: r.departureAt.toISOString(),
 			totalSeats: r.totalSeats,
 			pricePerSeat: r.pricePerSeat,

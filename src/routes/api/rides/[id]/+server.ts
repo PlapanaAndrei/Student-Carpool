@@ -69,6 +69,11 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 					origin: validated.origin,
 					destination: validated.destination,
 					meetingPoint: validated.meetingPoint,
+					// Clients that omit the location keep the sorted one; null removes it
+					...('meetingLat' in body && {
+						meetingLat: validated.meetingLat,
+						meetingLng: validated.meetingLng
+					}),
 					departureAt: validated.departureAt,
 					totalSeats: validated.totalSeats,
 					pricePerSeat: validated.pricePerSeat,

@@ -20,6 +20,8 @@ export function localizeApiError(
 			return m.rides_err_invalid_departure();
 		case 'DEPARTURE_IN_PAST':
 			return m.rides_err_departure_past();
+		case 'INVALID_COORDINATES':
+			return m.rides_err_invalid_location();
 		case 'INVALID_SEATS':
 			return m.rides_err_invalid_seats();
 		case 'INVALID_PRICE':

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
 	boolean,
+	doublePrecision,
 	index,
 	integer,
 	pgTable,
@@ -98,6 +99,8 @@ export const ride = pgTable(
 		origin: text('origin').notNull(),
 		destination: text('destination').notNull(),
 		meetingPoint: text('meeting_point').notNull(),
+		meetingLat: doublePrecision('meeting_lat'),
+		meetingLng: doublePrecision('meeting_lng'),
 		departureAt: timestamp('departure_at', { withTimezone: true }).notNull(),
 		totalSeats: integer('total_seats').notNull(),
 		pricePerSeat: integer('price_per_seat').notNull(),

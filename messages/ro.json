@@ -487,5 +487,22 @@
 	"auth_err_passkey_failed": "Verificarea Passkey a eșuat. Te rugăm să încerci din nou.",
 	"analytics_tooltip_day": "{date}: {rides} curse, {bookings} rezervări ({accepted} acceptate)",
 	"analytics_peak_rides_one": "1 cursă",
-	"analytics_chart_status_sub_one": "Distribuție pe 1 rezervare"
+	"analytics_chart_status_sub_one": "Distribuție pe 1 rezervare",
+	"rides_filter_from": "Plecare din",
+	"rides_filter_to": "Destinație",
+	"rides_filter_date": "Data",
+	"rides_filter_time_from": "Pleacă după",
+	"rides_filter_time_to": "Pleacă înainte de",
+	"rides_filter_max_price": "Preț maxim (RON)",
+	"rides_filter_radius": "Rază (km)",
+	"rides_near_me": "Lângă mine",
+	"rides_show_map": "Arată harta",
+	"rides_hide_map": "Ascunde harta",
+	"rides_map_search_hint": "Apasă pe hartă pentru a căuta în jurul unui punct.",
+	"rides_map_pick_hint": "Apasă pe hartă pentru a marca punctul de întâlnire (opțional).",
+	"rides_map_clear": "Șterge punctul",
+	"rides_location_denied": "Locația ta nu este disponibilă. Alege un punct pe hartă.",
+	"rides_sort_distance": "Cea mai apropiată distanță",
+	"rides_distance_away": "la {km} km (în linie dreaptă)",
+	"rides_err_invalid_location": "Locația de pe hartă este invalidă."
 }

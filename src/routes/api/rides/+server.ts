@@ -7,6 +7,38 @@ import { DomainError } from '$lib/domain/types';
 import { resolveUniversityByEmail } from '$lib/domain/university';
 import { consumeRateLimit } from '$lib/server/rateLimit';
 import type { RequestHandler } from './$types';
+import {matchesFilters, parseSearchParams, sortRides} from '$lib/domain/rideSearch';
+import {freeSeats} from '$lib/domain/seats';
+import {listRides} from '$lib/server/rideRepository';
+
+/** Public search */
+export const GET: RequestHandler = async ({ url }) => {
+	let filters;
+	try {
+		filters = parseSearchParams(url.searchParams);
+	} catch (e){
+		if (e instanceof DomainError) {
+			return json({error: e.code, message: e.message }, {status: 400});
+		}
+		throw e;
+	}
+
+	const now = Date.now();
+	const results = (await listRides())
+		.map(({bookings, ...ride }) => ({
+			...ride,
+			availableSeats: freeSeats({ ...ride, bookings})
+		}))
+		.filter(
+			(r) => 
+				r.status === 'open' &&
+			r.departureAt.getTime() > now &&
+			r.availableSeats > 0 &&
+			matchesFilters(r, filters)
+		);
+
+	return json({ rides: sortRides(results, filters.sort, filters.near)});
+};
 
 export const POST: RequestHandler = async ({ locals, request }) => {
 	if (!locals.user) {
@@ -72,6 +104,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
 			origin: validated.origin,
 			destination: validated.destination,
 			meetingPoint: validated.meetingPoint,
+			meetingLat: validated.meetingLat,
+			meetingLng: validated.meetingLng,
 			departureAt: validated.departureAt,
 			totalSeats: validated.totalSeats,
 			pricePerSeat: validated.pricePerSeat,

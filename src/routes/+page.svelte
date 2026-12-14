@@ -15,6 +15,16 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import Modal from '$lib/components/Modal.svelte';
+	import RideMap from '$lib/components/RideMap.svelte';
+	import RideSearchPanel from '$lib/components/RideSearchPanel.svelte';
+	import type { Coordinates } from '$lib/domain/geo';
+	import {
+		distanceFromRide,
+		matchesFilters,
+		sortRides,
+		type RideSearchFilters,
+		type RideSort
+	} from '$lib/domain/rideSearch';
 	import { realtime } from '$lib/client/realtime.svelte';
 	import { localizeApiError } from '$lib/i18n/domainErrors';
 	import { getInitials, normalizeForSearch } from '$lib/utils/format';
@@ -27,7 +37,9 @@
 	let activeTab = $state<'all' | 'my-bookings' | 'my-rides'>('all');
 	let selectedUniversity = $state<string>('all');
 	let searchQuery = $state('');
-	let sortBy = $state<'soonest' | 'price' | 'seats'>('soonest');
+	let sortBy = $state<RideSort>('soonest');
+	let filters = $state<RideSearchFilters>({});
+	let meetingLocation = $state<Coordinates | null>(null);
 	let onlyAvailable = $state(false);
 	let feedback = $state<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 	let busyAction = $state<{ key: string; kind: 'book' | 'accept' | 'reject' } | null>(null);
@@ -97,7 +109,10 @@
 	);
 
 	let hasActiveFilters = $derived(
-		selectedUniversity !== 'all' || searchQuery.trim().length > 0 || onlyAvailable
+		selectedUniversity !== 'all' ||
+			searchQuery.trim().length > 0 ||
+			onlyAvailable ||
+			Object.values(filters).some((value) => value !== undefined && value !== '')
 	);
 
 	// Reset ephemeral UI state when account changes or logs out
@@ -187,27 +202,34 @@
 				if (!destMatch && !originMatch && !uniMatch && !meetingMatch) return false;
 			}
 
-			return true;
+			return matchesFilters(ride, filters);
 		});
 
 		if (activeTab !== 'all') return filtered;
 
-		return [...filtered].sort((a, b) => {
-			if (sortBy === 'price') {
-				return a.pricePerSeat - b.pricePerSeat || a.departureAt.localeCompare(b.departureAt);
-			}
-			if (sortBy === 'seats') {
-				return b.availableSeats - a.availableSeats || a.departureAt.localeCompare(b.departureAt);
-			}
-			return a.departureAt.localeCompare(b.departureAt);
-		});
+		return sortRides(filtered, sortBy, filters.near);
 	});
+
+	let mapMarkers = $derived(
+		displayedRides.flatMap((r) =>
+			r.meetingLat === null || r.meetingLng === null
+				? []
+				: [
+						{
+							lat: r.meetingLat,
+							lng: r.meetingLng,
+							label: `${r.origin} → ${r.destination} · ${r.pricePerSeat} RON`
+						}
+					]
+		)
+	);
 
 	function clearFilters() {
 		selectedUniversity = 'all';
 		searchQuery = '';
 		onlyAvailable = false;
 		sortBy = 'soonest';
+		filters = {};
 	}
 
 	function formatDate(isoString: string) {
@@ -334,6 +356,7 @@
 		rideOrigin = '';
 		rideDestination = '';
 		rideMeetingPoint = '';
+		meetingLocation = null;
 		rideDeparture = defaultDepartureLocal();
 		rideSeats = 3;
 		ridePrice = 10;
@@ -352,6 +375,10 @@
 		rideOrigin = ride.origin;
 		rideDestination = ride.destination;
 		rideMeetingPoint = ride.meetingPoint;
+		meetingLocation =
+			ride.meetingLat === null || ride.meetingLng === null
+				? null
+				: { lat: ride.meetingLat, lng: ride.meetingLng };
 		const dep = new Date(ride.departureAt);
 		rideDeparture = Number.isNaN(dep.getTime()) ? defaultDepartureLocal() : toLocalDateTimeInput(dep);
 		rideSeats = ride.totalSeats;
@@ -409,6 +436,8 @@
 					origin: rideOrigin,
 					destination: rideDestination,
 					meetingPoint: rideMeetingPoint,
+					meetingLat: meetingLocation?.lat ?? null,
+					meetingLng: meetingLocation?.lng ?? null,
 					departureAt: parsedDeparture.toISOString(),
 					totalSeats: Number(rideSeats),
 					pricePerSeat: Number(ridePrice),
@@ -563,10 +592,14 @@
 								<option value="soonest">{m.rides_sort_soonest()}</option>
 								<option value="price">{m.rides_sort_price()}</option>
 								<option value="seats">{m.rides_sort_seats()}</option>
+								{#if filters.near}
+									<option value="distance">{m.rides_sort_distance()}</option>
+								{/if}
 							</select>
 						</div>
 					</div>
 				</div>
+				<RideSearchPanel bind:filters bind:sort={sortBy} markers={mapMarkers} />
 			{/if}
 
 			<!-- Navigation Tabs -->
@@ -681,6 +714,22 @@
 						placeholder={m.rides_publish_meeting_placeholder()}
 						class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
 					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<p class="text-xs text-slate-500 dark:text-neutral-400">{m.rides_map_pick_hint()}</p>
+					{#if showPublishForm}
+						<RideMap selected={meetingLocation} onpick={(point) => (meetingLocation = point)} />
+					{/if}
+					{#if meetingLocation}
+						<button
+							type="button"
+							onclick={() => (meetingLocation = null)}
+							class="text-xs font-semibold text-rose-700 dark:text-rose-300"
+						>
+							{m.rides_map_clear()}
+						</button>
+					{/if}
 				</div>
 
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1002,6 +1051,12 @@
 									<MapPin class="h-3.5 w-3.5 text-slate-400 dark:text-neutral-500 shrink-0" aria-hidden="true" />
 									<span class="font-medium text-slate-700 dark:text-neutral-300 shrink-0">{m.rides_meeting_point()}</span>
 									<span>{ride.meetingPoint}</span>
+									{#if filters.near}
+										{@const distance = distanceFromRide(ride, filters.near)}
+										{#if distance !== null}
+											<span>· {m.rides_distance_away({ km: distance.toFixed(1) })}</span>
+										{/if}
+									{/if}
 								</p>
 							</div>
 

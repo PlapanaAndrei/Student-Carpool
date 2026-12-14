@@ -1,4 +1,5 @@
 import { DomainError } from './types';
+import {parseCoordinates} from './geo';
 
 export interface CreateRideInput {
 	origin: unknown;
@@ -9,6 +10,8 @@ export interface CreateRideInput {
 	pricePerSeat: unknown;
 	carModel?: unknown;
 	carColor?: unknown;
+	meetingLat?: unknown;
+	meetingLng?: unknown;
 }
 
 export interface ValidatedRideInput {
@@ -20,6 +23,8 @@ export interface ValidatedRideInput {
 	pricePerSeat: number;
 	carModel: string;
 	carColor: string;
+	meetingLat: number | null;
+	meetingLng: number | null;
 }
 
 export function validateCreateRideInput(
@@ -69,10 +74,14 @@ export function validateCreateRideInput(
 		throw new DomainError('INVALID_PRICE', 'Price per seat must be a whole number between 0 and 500 RON.');
 	}
 
+	const location = parseCoordinates(input.meetingLat, input.meetingLng);
+
 	return {
 		origin,
 		destination,
 		meetingPoint,
+		meetingLat: location?.lat ?? null,
+		meetingLng: location?.lng ?? null,
 		departureAt: rawDate,
 		totalSeats,
 		pricePerSeat,

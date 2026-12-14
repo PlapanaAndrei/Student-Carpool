@@ -487,5 +487,22 @@
 	"auth_err_passkey_failed": "Passkey verification failed. Please try again.",
 	"analytics_tooltip_day": "{date}: {rides} rides, {bookings} bookings ({accepted} accepted)",
 	"analytics_peak_rides_one": "1 ride",
-	"analytics_chart_status_sub_one": "Distribution across 1 booking"
+	"analytics_chart_status_sub_one": "Distribution across 1 booking",
+	"rides_filter_from": "From",
+	"rides_filter_to": "To",
+	"rides_filter_date": "Date",
+	"rides_filter_time_from": "Departs after",
+	"rides_filter_time_to": "Departs before",
+	"rides_filter_max_price": "Max price (RON)",
+	"rides_filter_radius": "Radius (km)",
+	"rides_near_me": "Near me",
+	"rides_show_map": "Show map",
+	"rides_hide_map": "Hide map",
+	"rides_map_search_hint": "Click the map to search around a point.",
+	"rides_map_pick_hint": "Click the map to mark the meeting point (optional).",
+	"rides_map_clear": "Remove point",
+	"rides_location_denied": "Your location is not available. Pick a point on the map instead.",
+	"rides_sort_distance": "Nearest",
+	"rides_distance_away": "{km} km away (straight line)",
+	"rides_err_invalid_location": "The map location is invalid."
 }

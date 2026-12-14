@@ -12,6 +12,8 @@ export interface RideWithDriverMeta extends Ride {
 	carModel: string;
 	carColor: string;
 	meetingPoint: string;
+	meetingLat: number | null;
+	meetingLng: number | null;
 }
 
 export async function loadRide(id: string): Promise<RideWithDriverMeta | null> {
@@ -50,6 +52,8 @@ export async function loadRide(id: string): Promise<RideWithDriverMeta | null> {
 		origin: row.ride.origin,
 		destination: row.ride.destination,
 		meetingPoint: row.ride.meetingPoint,
+		meetingLat: row.ride.meetingLat,
+		meetingLng: row.ride.meetingLng,
 		departureAt: row.ride.departureAt,
 		totalSeats: row.ride.totalSeats,
 		pricePerSeat: row.ride.pricePerSeat,
@@ -102,6 +106,8 @@ export async function listRides(): Promise<RideWithDriverMeta[]> {
 		origin: row.ride.origin,
 		destination: row.ride.destination,
 		meetingPoint: row.ride.meetingPoint,
+		meetingLat: row.ride.meetingLat,
+		meetingLng: row.ride.meetingLng,
 		departureAt: row.ride.departureAt,
 		totalSeats: row.ride.totalSeats,
 		pricePerSeat: row.ride.pricePerSeat,
