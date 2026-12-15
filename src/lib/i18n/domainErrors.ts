@@ -70,6 +70,21 @@ export function localizeApiError(
 			return m.auth_err_passkey_failed();
 		case 'SESSION_NOT_FOUND':
 			return m.sec_err_session_not_found();
+		case 'INVALID_RATING':
+			return m.review_err_invalid_rating();
+		case 'REVIEW_COMMENT_TOO_LONG':
+			return m.review_err_comment_too_long();
+		case 'CANNOT_REVIEW_OWN_RIDE':
+		case 'REVIEW_NOT_ELIGIBLE':
+			return m.review_err_not_eligible();
+		case 'RIDE_NOT_COMPLETED':
+			return m.review_err_ride_not_completed();
+		case 'ALREADY_REVIEWED':
+			return m.review_err_already_reviewed();
+		case 'RIDE_ALREADY_COMPLETED':
+			return m.rides_err_already_completed();
+		case 'INVALID_PHONE':
+			return m.settings_err_invalid_phone();
 		default:
 			return fallback;
 	}

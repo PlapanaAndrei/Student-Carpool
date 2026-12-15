@@ -319,6 +319,22 @@
 				/>
 			</div>
 
+			<div>
+				<label for="phone" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+					{m.settings_phone_label()} <span class="font-normal text-slate-500 dark:text-neutral-400">{m.auth_optional()}</span>
+				</label>
+				<input
+					id="phone"
+					name="phone"
+					type="tel"
+					autocomplete="tel"
+					maxlength="24"
+					value={form?.values?.phone ?? data.profile.phone}
+					placeholder={m.settings_phone_placeholder()}
+					class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+				/>
+			</div>
+
 			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
 				<div>
 					<span class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">

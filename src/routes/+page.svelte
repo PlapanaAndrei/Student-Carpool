@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { fade } from 'svelte/transition';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import Calculator from '@lucide/svelte/icons/calculator';
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Car from '@lucide/svelte/icons/car';
 	import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
@@ -18,6 +19,7 @@
 	import RideMap from '$lib/components/RideMap.svelte';
 	import RideSearchPanel from '$lib/components/RideSearchPanel.svelte';
 	import type { Coordinates } from '$lib/domain/geo';
+	import { estimateCostPerPassenger } from '$lib/domain/costEstimator';
 	import {
 		distanceFromRide,
 		matchesFilters,
@@ -64,6 +66,25 @@
 	let cancelling = $state(false);
 	let cancelError = $state<string | null>(null);
 
+	let showCostEstimator = $state(false);
+	let estDistanceKm = $state<number | ''>('');
+	let estConsumption = $state<number | ''>('');
+	let estFuelPrice = $state<number | ''>('');
+
+	let completingRideId = $state<string | null>(null);
+
+	let showReviewModal = $state(false);
+	let reviewingRide = $state<{
+		id: string;
+		driverName: string;
+		origin: string;
+		destination: string;
+	} | null>(null);
+	let reviewRating = $state(5);
+	let reviewComment = $state('');
+	let submittingReview = $state(false);
+	let reviewError = $state<string | null>(null);
+
 	function toLocalDateTimeInput(d: Date): string {
 		const pad = (n: number) => String(n).padStart(2, '0');
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -100,6 +121,15 @@
 	let rideCarModel = $state('');
 	let rideCarColor = $state('');
 
+	let costEstimate = $derived(
+		estimateCostPerPassenger({
+			distanceKm: Number(estDistanceKm),
+			fuelLPer100Km: Number(estConsumption),
+			fuelPriceRon: Number(estFuelPrice),
+			seats: Number(rideSeats)
+		})
+	);
+
 	let openUpcomingRides = $derived(
 		data.rides.filter((r) => r.status === 'open' && !isRideDeparted(r.departureAt))
 	);
@@ -127,6 +157,8 @@
 			deletingRide = null;
 			showCancelModal = false;
 			cancellingRide = null;
+			showReviewModal = false;
+			reviewingRide = null;
 		}
 	});
 
@@ -497,6 +529,83 @@
 			deleting = false;
 		}
 	}
+
+	async function handleCompleteRide(rideId: string) {
+		if (completingRideId) return;
+		completingRideId = rideId;
+		feedback = null;
+
+		try {
+			const res = await fetch(`/api/rides/${encodeURIComponent(rideId)}/complete`, {
+				method: 'POST'
+			});
+			const body = await res.json().catch(() => ({}));
+			if (res.ok) {
+				feedback = { type: 'success', message: m.rides_complete_success() };
+				await invalidateAll();
+			} else {
+				feedback = {
+					type: 'error',
+					message: localizeApiError(body.error, m.rides_err_publish_generic(), {
+						retryAfterSeconds: body.retryAfterSeconds
+					})
+				};
+			}
+		} catch (err: any) {
+			feedback = { type: 'error', message: m.rides_err_network({ message: err.message }) };
+		} finally {
+			completingRideId = null;
+		}
+	}
+
+	function openReviewModal(ride: {
+		id: string;
+		driverName: string;
+		origin: string;
+		destination: string;
+	}) {
+		reviewingRide = {
+			id: ride.id,
+			driverName: ride.driverName,
+			origin: ride.origin,
+			destination: ride.destination
+		};
+		reviewRating = 5;
+		reviewComment = '';
+		reviewError = null;
+		showReviewModal = true;
+	}
+
+	async function handleSubmitReview(event: SubmitEvent) {
+		event.preventDefault();
+		if (!reviewingRide || submittingReview) return;
+		submittingReview = true;
+		reviewError = null;
+		feedback = null;
+
+		try {
+			const res = await fetch(`/api/rides/${encodeURIComponent(reviewingRide.id)}/reviews`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ rating: reviewRating, comment: reviewComment })
+			});
+			const body = await res.json().catch(() => ({}));
+			if (res.ok) {
+				showReviewModal = false;
+				reviewingRide = null;
+				feedback = { type: 'success', message: m.review_submit_success() };
+				await invalidateAll();
+			} else {
+				reviewError = localizeApiError(body.error, m.rides_err_publish_generic(), {
+					retryAfterSeconds: body.retryAfterSeconds
+				});
+			}
+		} catch (err: any) {
+			reviewError = m.rides_err_network({ message: err.message });
+		} finally {
+			submittingReview = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -778,6 +887,85 @@
 					</div>
 				</div>
 
+				<!-- Optional Cost-Per-Passenger Estimator (US-11) -->
+				<div class="rounded-lg border border-slate-200 dark:border-neutral-800 bg-slate-50/70 dark:bg-black/60 p-3 space-y-2.5">
+					<button
+						type="button"
+						onclick={() => (showCostEstimator = !showCostEstimator)}
+						aria-expanded={showCostEstimator}
+						class="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+					>
+						<Calculator class="h-3.5 w-3.5" aria-hidden="true" />
+						<span>{m.rides_cost_estimator_toggle()}</span>
+					</button>
+
+					{#if showCostEstimator}
+						<div class="grid grid-cols-3 gap-2 pt-1">
+							<div>
+								<label for="est-distance" class="block text-[11px] font-medium text-slate-600 dark:text-neutral-400 mb-1">
+									{m.rides_cost_distance_label()}
+								</label>
+								<input
+									id="est-distance"
+									type="number"
+									min="1"
+									max="2000"
+									bind:value={estDistanceKm}
+									placeholder="60"
+									class="w-full rounded-md border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2 py-1 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+								/>
+							</div>
+							<div>
+								<label for="est-consumption" class="block text-[11px] font-medium text-slate-600 dark:text-neutral-400 mb-1">
+									{m.rides_cost_consumption_label()}
+								</label>
+								<input
+									id="est-consumption"
+									type="number"
+									min="1"
+									max="30"
+									step="0.5"
+									bind:value={estConsumption}
+									placeholder="7"
+									class="w-full rounded-md border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2 py-1 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+								/>
+							</div>
+							<div>
+								<label for="est-fuel-price" class="block text-[11px] font-medium text-slate-600 dark:text-neutral-400 mb-1">
+									{m.rides_cost_fuel_price_label()}
+								</label>
+								<input
+									id="est-fuel-price"
+									type="number"
+									min="1"
+									max="30"
+									step="0.1"
+									bind:value={estFuelPrice}
+									placeholder="7.5"
+									class="w-full rounded-md border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-2 py-1 text-base sm:text-xs text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500"
+								/>
+							</div>
+						</div>
+						{#if costEstimate}
+							<div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+								<span class="text-slate-600 dark:text-neutral-300 tabular-nums">
+									{m.rides_cost_result({
+										total: costEstimate.totalFuelCostRon,
+										perSeat: costEstimate.suggestedPerSeatRon
+									})}
+								</span>
+								<button
+									type="button"
+									onclick={() => (ridePrice = costEstimate!.suggestedPerSeatRon)}
+									class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800 transition-colors"
+								>
+									{m.rides_cost_apply_btn({ price: costEstimate.suggestedPerSeatRon })}
+								</button>
+							</div>
+						{/if}
+					{/if}
+				</div>
+
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 					<div>
 						<label for="ride-car-model" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
@@ -944,6 +1132,96 @@
 				</div>
 			{/if}
 		</Modal>
+
+		<!-- Post-Ride Driver Rating Modal (US-12) -->
+		<Modal
+			bind:open={showReviewModal}
+			title={m.review_modal_title()}
+			size="sm"
+			onclose={() => {
+				reviewError = null;
+				reviewingRide = null;
+			}}
+		>
+			{#if reviewingRide}
+				<form onsubmit={handleSubmitReview} class="space-y-4">
+					{#if reviewError}
+						<div
+							role="alert"
+							class="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-medium text-rose-700 dark:text-rose-300"
+						>
+							{reviewError}
+						</div>
+					{/if}
+
+					<p class="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed break-words">
+						{m.review_modal_subtitle({
+							driver: reviewingRide.driverName,
+							origin: reviewingRide.origin,
+							destination: reviewingRide.destination
+						})}
+					</p>
+
+					<div>
+						<span class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-2">
+							{m.review_rating_label()}
+						</span>
+						<div role="radiogroup" aria-label={m.review_rating_label()} class="flex items-center gap-1.5">
+							{#each [1, 2, 3, 4, 5] as star (star)}
+								<button
+									type="button"
+									role="radio"
+									aria-checked={reviewRating === star}
+									aria-label="{star} / 5"
+									onclick={() => (reviewRating = star)}
+									class="p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50 {star <= reviewRating ? 'text-amber-500 dark:text-amber-400' : 'text-slate-300 dark:text-neutral-700 hover:text-amber-400'}"
+								>
+									<Star class="h-6 w-6 {star <= reviewRating ? 'fill-current' : ''}" aria-hidden="true" />
+								</button>
+							{/each}
+							<span class="ml-2 text-xs font-bold tabular-nums text-slate-700 dark:text-neutral-200">
+								{reviewRating}/5
+							</span>
+						</div>
+					</div>
+
+					<div>
+						<label for="review-comment" class="block text-xs font-semibold text-slate-700 dark:text-neutral-300 mb-1.5">
+							{m.review_comment_label()} <span class="font-normal text-slate-500 dark:text-neutral-400">{m.auth_optional()}</span>
+						</label>
+						<textarea
+							id="review-comment"
+							rows="3"
+							maxlength="300"
+							bind:value={reviewComment}
+							placeholder={m.review_comment_placeholder()}
+							class="w-full rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-black px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-neutral-100 placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+						></textarea>
+					</div>
+
+					<div class="flex items-center justify-end gap-2 pt-2">
+						<button
+							type="button"
+							onclick={() => (showReviewModal = false)}
+							disabled={submittingReview}
+							class="px-4 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-50 dark:hover:bg-neutral-800 transition-colors disabled:opacity-50"
+						>
+							{m.common_cancel()}
+						</button>
+						<button
+							type="submit"
+							disabled={submittingReview}
+							class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-colors disabled:opacity-50"
+						>
+							{#if submittingReview}
+								<Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+							{/if}
+							{submittingReview ? m.review_submit_busy() : m.review_submit_btn()}
+						</button>
+					</div>
+				</form>
+			{/if}
+		</Modal>
 	{/if}
 
 	<!-- System feedback message -->
@@ -1030,7 +1308,11 @@
 											{m.rides_your_ride()}
 										</span>
 									{/if}
-									{#if departed}
+									{#if ride.status === 'completed'}
+										<span class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-200 dark:border-emerald-800">
+											{m.rides_completed_badge()}
+										</span>
+									{:else if departed}
 										<span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-900 text-slate-600 dark:text-neutral-400 font-semibold border border-slate-200 dark:border-neutral-700">
 											{m.rides_departed_badge()}
 										</span>
@@ -1064,8 +1346,15 @@
 								<div class="text-xl font-extrabold tabular-nums text-slate-900 dark:text-neutral-50">
 									{ride.pricePerSeat} <span class="text-xs font-semibold text-slate-500 dark:text-neutral-400">RON</span>
 								</div>
-								<div class="text-xs mt-0.5">
-									{#if departed}
+								<p class="text-[11px] text-slate-500 dark:text-neutral-400 tabular-nums">
+									{m.rides_est_per_passenger({ price: ride.pricePerSeat })}
+								</p>
+								<div class="text-xs mt-1">
+									{#if ride.status === 'completed'}
+										<span class="font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+											{m.rides_completed_badge()}
+										</span>
+									{:else if departed}
 										<span class="font-medium text-slate-500 dark:text-neutral-400 bg-slate-100 dark:bg-neutral-900 px-2 py-0.5 rounded border border-slate-200 dark:border-neutral-700">
 											{m.rides_departed_badge()}
 										</span>
@@ -1098,7 +1387,16 @@
 										<span class="font-semibold text-slate-800 dark:text-neutral-100 truncate">{ride.driverName}</span>
 										<span class="inline-flex items-center gap-1 tabular-nums text-amber-600 dark:text-amber-400 font-medium shrink-0">
 											<Star class="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-											{ride.driverRating}
+											{#if ride.driverReviewCount > 0}
+												<span>{ride.driverRating.toFixed(1)}</span>
+												<span class="text-slate-500 dark:text-neutral-400 font-normal">
+													{m.rides_rating_count({ count: ride.driverReviewCount })}
+												</span>
+											{:else}
+												<span class="text-slate-500 dark:text-neutral-400 font-normal">
+													{m.rides_rating_new()}
+												</span>
+											{/if}
 										</span>
 									</div>
 									{#if ride.driverFaculty}
@@ -1142,6 +1440,25 @@
 												</span>
 											{/if}
 										</a>
+										{#if ride.status === 'open'}
+											<button
+												type="button"
+												onclick={() => handleCompleteRide(ride.id)}
+												disabled={completingRideId === ride.id}
+												class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 transition-colors disabled:opacity-50"
+											>
+												{#if completingRideId === ride.id}
+													<Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+												{:else}
+													<CheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
+												{/if}
+												<span>
+													{completingRideId === ride.id
+														? m.rides_complete_busy()
+														: m.rides_complete_btn()}
+												</span>
+											</button>
+										{/if}
 										{#if !departed && ride.status === 'open'}
 											<button
 												type="button"
@@ -1268,6 +1585,23 @@
 											>
 												{m.rides_cancel_btn()}
 											</button>
+										{/if}
+										{#if activeUserBooking.status === 'accepted' && (ride.status === 'completed' || departed)}
+											{#if ride.myReview}
+												<span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 tabular-nums">
+													<Star class="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+													{m.review_rated_badge({ rating: ride.myReview.rating })}
+												</span>
+											{:else}
+												<button
+													type="button"
+													onclick={() => openReviewModal(ride)}
+													class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800 transition-colors"
+												>
+													<Star class="h-3.5 w-3.5" aria-hidden="true" />
+													<span>{m.review_leave_btn()}</span>
+												</button>
+											{/if}
 										{/if}
 									{:else if !departed && ride.status === 'open'}
 										{@const isBooking =

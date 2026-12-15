@@ -1,134 +1,175 @@
-import { normalizeForSearch } from '../utils/format';
+import { normalizeForSearch } from '$lib/utils/format';
 import { distanceKm, parseCoordinates, type Coordinates } from './geo';
 import { DomainError } from './types';
 
-export const RIDE_SORTS = ['soonest', 'price', 'seats', 'distance'] as const;
-export type RideSort = (typeof RIDE_SORTS)[number];
+export const DEFAULT_RADIUS_KM = 10;
+
+export type RideSort = 'soonest' | 'price' | 'seats' | 'distance';
 
 export interface RideSearchFilters {
 	origin?: string;
 	destination?: string;
-	date?: string;
-	timeFrom?: string;
-	timeTo?: string;
+	date?: string; // YYYY-MM-DD
+	timeFrom?: string; // HH:MM
+	timeTo?: string; // HH:MM
 	maxPrice?: number;
 	near?: Coordinates;
 	radiusKm?: number;
-	sort?: RideSort;
 }
 
-export interface SearchableRide {
+export interface ParsedRideSearchParams extends RideSearchFilters {
+	sort: RideSort;
+}
+
+export interface SearchableRideRecord {
 	origin: string;
 	destination: string;
-	departureAt: Date | string;
+	departureAt: string | Date;
 	pricePerSeat: number;
 	availableSeats: number;
 	meetingLat: number | null;
 	meetingLng: number | null;
 }
 
-export const DEFAULT_RADIUS_KM = 5;
+function getLocalIsoDate(d: Date): string {
+	const yyyy = d.getFullYear();
+	const mm = String(d.getMonth() + 1).padStart(2, '0');
+	const dd = String(d.getDate()).padStart(2, '0');
+	return `${yyyy}-${mm}-${dd}`;
+}
 
-const localFormatter = new Intl.DateTimeFormat('en-CA', {
-	timeZone: 'Europe/Bucharest',
-	year: 'numeric',
-	month: '2-digit',
-	day: '2-digit',
-	hour: '2-digit',
-	minute: '2-digit',
-	hourCycle: 'h23'
-});
+function getLocalTimeHHMM(d: Date): string {
+	const hh = String(d.getHours()).padStart(2, '0');
+	const mm = String(d.getMinutes()).padStart(2, '0');
+	return `${hh}:${mm}`;
+}
 
-function toLocalParts(value: Date | string): { date: string; time: string } {
-	const parts = Object.fromEntries(
-		localFormatter.formatToParts(new Date(value)).map((p) => [p.type, p.value])
-	);
+export function distanceFromRide(
+	ride: Pick<SearchableRideRecord, 'meetingLat' | 'meetingLng'>,
+	near?: Coordinates
+): number | null {
+	if (!near || ride.meetingLat === null || ride.meetingLng === null) return null;
+	return distanceKm(near, { lat: ride.meetingLat, lng: ride.meetingLng });
+}
+
+export function parseSearchParams(searchParams: URLSearchParams): ParsedRideSearchParams {
+	const origin = searchParams.get('origin')?.trim() || undefined;
+	const destination = searchParams.get('destination')?.trim() || undefined;
+	const date = searchParams.get('date')?.trim() || undefined;
+	if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+		throw new DomainError('INVALID_FILTER', 'Date must be in YYYY-MM-DD format.');
+	}
+	const timeFrom = searchParams.get('timeFrom')?.trim() || undefined;
+	if (timeFrom && !/^\d{2}:\d{2}$/.test(timeFrom)) {
+		throw new DomainError('INVALID_FILTER', 'timeFrom must be in HH:MM format.');
+	}
+	const timeTo = searchParams.get('timeTo')?.trim() || undefined;
+	if (timeTo && !/^\d{2}:\d{2}$/.test(timeTo)) {
+		throw new DomainError('INVALID_FILTER', 'timeTo must be in HH:MM format.');
+	}
+
+	const rawMaxPrice = searchParams.get('maxPrice');
+	let maxPrice: number | undefined;
+	if (rawMaxPrice !== null && rawMaxPrice.trim() !== '') {
+		const parsed = Number(rawMaxPrice);
+		if (!Number.isFinite(parsed) || parsed < 0) {
+			throw new DomainError('INVALID_PRICE', 'Max price must be a non-negative number.');
+		}
+		maxPrice = parsed;
+	}
+
+	const near = parseCoordinates(searchParams.get('lat'), searchParams.get('lng')) ?? undefined;
+
+	const rawRadius = searchParams.get('radiusKm');
+	let radiusKm: number | undefined;
+	if (rawRadius !== null && rawRadius.trim() !== '') {
+		const parsed = Number(rawRadius);
+		if (!Number.isFinite(parsed) || parsed <= 0) {
+			throw new DomainError('INVALID_RADIUS', 'Radius must be a positive number.');
+		}
+		radiusKm = parsed;
+	} else if (near) {
+		radiusKm = DEFAULT_RADIUS_KM;
+	}
+
+	const rawSort = searchParams.get('sort')?.trim();
+	const sort: RideSort =
+		rawSort === 'price' || rawSort === 'seats' || rawSort === 'distance' ? rawSort : 'soonest';
+
 	return {
-		date: `${parts.year}-${parts.month}-${parts.day}`,
-		time: `${parts.hour}:${parts.minute}`
+		origin,
+		destination,
+		date,
+		timeFrom,
+		timeTo,
+		maxPrice,
+		near,
+		radiusKm,
+		sort
 	};
 }
 
-function matchesText(value: string, query?: string): boolean {
-	return !query || normalizeForSearch(value).includes(normalizeForSearch(query));
-}
+export function matchesFilters(ride: SearchableRideRecord, filters: RideSearchFilters): boolean {
+	if (filters.origin?.trim()) {
+		if (!normalizeForSearch(ride.origin).includes(normalizeForSearch(filters.origin))) {
+			return false;
+		}
+	}
 
-export function distanceFromRide(ride: SearchableRide, point?: Coordinates): number | null {
-	if (!point || ride.meetingLat === null || ride.meetingLng === null) return null;
-	return distanceKm(point, { lat: ride.meetingLat, lng: ride.meetingLng });
-}
+	if (filters.destination?.trim()) {
+		if (!normalizeForSearch(ride.destination).includes(normalizeForSearch(filters.destination))) {
+			return false;
+		}
+	}
 
-export function matchesFilters(ride: SearchableRide, filters: RideSearchFilters): boolean {
-	const { date, time } = toLocalParts(ride.departureAt);
+	const departure = ride.departureAt instanceof Date ? ride.departureAt : new Date(ride.departureAt);
+	if (Number.isNaN(departure.getTime())) return false;
 
-	if (!matchesText(ride.origin, filters.origin)) return false;
-	if (!matchesText(ride.destination, filters.destination)) return false;
-	if (filters.date && date !== filters.date) return false;
-	if (filters.timeFrom && time < filters.timeFrom) return false;
-	if (filters.timeTo && time > filters.timeTo) return false;
-	if (filters.maxPrice !== undefined && ride.pricePerSeat > filters.maxPrice) return false;
+	if (filters.date?.trim()) {
+		if (getLocalIsoDate(departure) !== filters.date.trim()) return false;
+	}
+
+	const hhmm = getLocalTimeHHMM(departure);
+	if (filters.timeFrom?.trim() && hhmm < filters.timeFrom.trim()) return false;
+	if (filters.timeTo?.trim() && hhmm > filters.timeTo.trim()) return false;
+
+	if (
+		typeof filters.maxPrice === 'number' &&
+		Number.isFinite(filters.maxPrice) &&
+		ride.pricePerSeat > filters.maxPrice
+	) {
+		return false;
+	}
 
 	if (filters.near) {
-		const distance = distanceFromRide(ride, filters.near);
-		if (distance === null || distance > (filters.radiusKm ?? DEFAULT_RADIUS_KM)) return false;
+		const dist = distanceFromRide(ride, filters.near);
+		const limit = filters.radiusKm ?? DEFAULT_RADIUS_KM;
+		if (dist === null || dist > limit) return false;
 	}
+
 	return true;
 }
 
-export function sortRides<T extends SearchableRide>(
+export function sortRides<T extends SearchableRideRecord>(
 	rides: T[],
-	sort: RideSort = 'soonest',
+	sortBy: RideSort,
 	near?: Coordinates
 ): T[] {
-	const byDeparture = (a: T, b: T) =>
-		new Date(a.departureAt).getTime() - new Date(b.departureAt).getTime();
-	const distanceOf = (r: T) => distanceFromRide(r, near) ?? Number.MAX_SAFE_INTEGER;
+	return [...rides].sort((a, b) => {
+		const aTime = (a.departureAt instanceof Date ? a.departureAt : new Date(a.departureAt)).getTime();
+		const bTime = (b.departureAt instanceof Date ? b.departureAt : new Date(b.departureAt)).getTime();
 
-	const comparators: Record<RideSort, (a: T, b: T) => number> = {
-		soonest: byDeparture,
-		price: (a, b) => a.pricePerSeat - b.pricePerSeat,
-		seats: (a, b) => b.availableSeats - a.availableSeats,
-		distance: (a, b) => distanceOf(a) - distanceOf(b)
-	};
-
-	return [...rides].sort((a, b) => comparators[sort](a, b) || byDeparture(a, b));
-}
-
-function invalidFilter(name: string): DomainError {
-	return new DomainError('INVALID_FILTER', `Invalid search filter: ${name}.`);
-}
-
-export function parseSearchParams(params: URLSearchParams): RideSearchFilters {
-	const text = (name: string) => params.get(name)?.trim() || undefined;
-
-	const matching = (name: string, pattern: RegExp) => {
-		const value = text(name);
-		if (value && !pattern.test(value)) throw invalidFilter(name);
-		return value;
-	};
-
-	const positiveNumber = (name: string) => {
-		const value = text(name);
-		if (value === undefined) return undefined;
-		const parsed = Number(value);
-		if (!Number.isFinite(parsed) || parsed < 0) throw invalidFilter(name);
-		return parsed;
-	};
-
-	const sort = text('sort');
-	if (sort && !RIDE_SORTS.includes(sort as RideSort)) throw invalidFilter('sort');
-
-	const time = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-	return {
-		origin: text('origin'),
-		destination: text('destination'),
-		date: matching('date', /^\d{4}-\d{2}-\d{2}$/),
-		timeFrom: matching('timeFrom', time),
-		timeTo: matching('timeTo', time),
-		maxPrice: positiveNumber('maxPrice'),
-		near: parseCoordinates(params.get('lat'), params.get('lng')) ?? undefined,
-		radiusKm: positiveNumber('radiusKm'),
-		sort: sort as RideSort | undefined
-	};
+		if (sortBy === 'price') {
+			return a.pricePerSeat - b.pricePerSeat || aTime - bTime;
+		}
+		if (sortBy === 'seats') {
+			return b.availableSeats - a.availableSeats || aTime - bTime;
+		}
+		if (sortBy === 'distance' && near) {
+			const da = distanceFromRide(a, near) ?? Number.POSITIVE_INFINITY;
+			const db = distanceFromRide(b, near) ?? Number.POSITIVE_INFINITY;
+			return da - db || aTime - bTime;
+		}
+		return aTime - bTime;
+	});
 }

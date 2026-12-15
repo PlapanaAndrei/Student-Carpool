@@ -15,7 +15,7 @@ import {
 
 const NOW = new Date('2026-06-10T12:00:00.000Z');
 
-const sampleRides: RawRideRow[] = [
+const ridesFixture: RawRideRow[] = [
 	{
 		id: 'r1',
 		driverId: 'u1',
@@ -42,7 +42,7 @@ const sampleRides: RawRideRow[] = [
 	}
 ];
 
-const sampleBookings: RawBookingRow[] = [
+const bookingsFixture: RawBookingRow[] = [
 	{
 		id: 'b1',
 		rideId: 'r1',
@@ -89,10 +89,10 @@ describe('analytics domain', () => {
 
 	it('computes KPIs, peak hours, period deltas, and breakdowns accurately', () => {
 		const summary = computeAnalyticsSummary({
-			rides: sampleRides,
-			bookings: sampleBookings,
-			previousRides: [sampleRides[0]],
-			previousBookings: [sampleBookings[0]],
+			rides: ridesFixture,
+			bookings: bookingsFixture,
+			previousRides: [ridesFixture[0]],
+			previousBookings: [bookingsFixture[0]],
 			range: '7d',
 			scope: 'platform',
 			now: NOW

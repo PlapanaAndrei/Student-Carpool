@@ -28,6 +28,7 @@ export const appUser = pgTable('app_user', {
 	universityShortName: text('university_short_name').notNull(),
 	universityName: text('university_name').notNull(),
 	faculty: text('faculty').notNull().default(''),
+	phone: text('phone').notNull().default(''),
 	rating: real('rating').notNull().default(5.0),
 	createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 });
@@ -241,6 +242,32 @@ export const pushSubscription = pgTable(
 	(table) => [index('push_subscription_user_idx').on(table.userId)]
 );
 
+export const rideReview = pgTable(
+	'ride_review',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => crypto.randomUUID()),
+		rideId: text('ride_id')
+			.notNull()
+			.references(() => ride.id, { onDelete: 'cascade' }),
+		driverId: text('driver_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		reviewerId: text('reviewer_id')
+			.notNull()
+			.references(() => appUser.id, { onDelete: 'cascade' }),
+		rating: integer('rating').notNull(),
+		comment: text('comment').notNull().default(''),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(table) => [
+		index('ride_review_driver_idx').on(table.driverId),
+		index('ride_review_ride_idx').on(table.rideId),
+		uniqueIndex('ride_review_ride_reviewer_unique_idx').on(table.rideId, table.reviewerId)
+	]
+);
+
 export type AppUserRecord = typeof appUser.$inferSelect;
 export type RideRecord = typeof ride.$inferSelect;
 export type BookingRecord = typeof booking.$inferSelect;
@@ -249,3 +276,4 @@ export type UserPasskeyRecord = typeof userPasskey.$inferSelect;
 export type NotificationRecord = typeof notification.$inferSelect;
 export type NotificationPreferenceRecord = typeof notificationPreference.$inferSelect;
 export type PushSubscriptionRecord = typeof pushSubscription.$inferSelect;
+export type RideReviewRecord = typeof rideReview.$inferSelect;
